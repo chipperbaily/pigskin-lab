@@ -10,9 +10,9 @@
   /* ---------- v1.14 PHONE (?phone=1): the lab as a phone page. The link sets the settings (touch on, SIM, PLAYS, ADVANCED calls, no debug text;
      &view=side|behind, &side=O|D), the play fills the screen at the phone's own sharpness, a thin strip on top carries the play, the call, your job
      and the VIEW and O / D buttons, and the browser doesn't scroll or zoom on a drag. ---------- */
-  const PHONE_FULL = q.get('phone') === '1', PH = { BANNER: 34, BTN_W: 64 };
+  const PHONE_FULL = q.get('phone') === '1', PH = { BANNER: 34, BTN_W: 64, PASS_W: 104, D3_W: 44 };
   cv.style.touchAction = 'none';      /* a drag on the field is ours, not the page's (scroll, zoom) */
-  if (PHONE_FULL) { document.body.style.overscrollBehavior = 'none'; cv.style.width = '100vw'; cv.style.height = '100vh'; cv.style.maxWidth = '100vw'; cv.style.maxHeight = '100vh'; cv.style.aspectRatio = 'auto'; }
+  if (PHONE_FULL) { document.body.style.overscrollBehavior = 'none'; cv.style.width = '100vw'; cv.style.height = '100vh'; cv.style.height = '100dvh'; cv.style.maxWidth = '100vw'; cv.style.maxHeight = '100vh'; cv.style.maxHeight = '100dvh';      /* v1.18 (#306): dvh = the visible height, so the bottom buttons aren't under the address bar on first load */ cv.style.aspectRatio = 'auto'; }
   let phoneFullCams = null;
   function phoneFullCam() {
     const w = window.innerWidth, h = window.innerHeight, key = w + 'x' + h;
@@ -28,15 +28,20 @@
      Before the snap: SNAP and PLAY < > buttons (PLAY DEFENSE: tap a defender to make him yours, drag him to move him; SPY button).
      A pass: tap a receiver's tag = bullet, hold it TOUCH_K.HOLD s or more = lob; drag anywhere else on the left 60% = move the QB (a thumb stick).
      A run or after a catch: drag on the left = steer, tap the right = juke. PLAY DEFENSE after the snap: drag = move your man, tap the right = jump to the man nearest the ball. ---------- */
-  const TOUCH_K = { STICK_R: 45, TAG_R: 20, DEF_R: 22, LEFT: 0.6, TAP_S: 0.3, BTN_W: 92, BTN_H: 40 };
-  const tch = { ptrs: {}, stick: null, tagHold: null, q: [] };
+  const TOUCH_K = { STICK_R: 45, TAG_R: 20, DEF_R: 22, LEFT: 0.6, TAP_S: 0.3, BTN_W: 92, BTN_H: 40,
+    PULL_R: 70, PULL_MAX: 140, PULL_YD: 40, PULL_LAT: 17.6, PULL_BACK: 6, PULL_MIN: 14, PULL_BULLET: 15, PULL_SNAP: 8, PULL_WAIT: 1.5,      /* v1.17: the phone game's feel: press within 70 px, 140 px = the full pull, gains 3.4 down / 1.5 across = 40 yd / 17.6 yd; before the snap a drag of PULL_SNAP px snaps the ball and keeps aiming */      /* v1.16 PULL BACK: press within PULL_R px of the QB; a full pull (PULL_MAX px) = PULL_YD yd downfield / PULL_LAT yd across; under PULL_MIN px = no throw; a landing spot within PULL_BULLET yd = bullet, farther = lob (judgment) */
+    PAD_R: 23, PAD_GAP: 44, PAD_EDGE: 14 };      /* v1.16 BUTTONS: the controller diamond at the bottom right (button radius, centre to button, edge margin) */
+  /* v1.16 PASS STYLE (SETTINGS > CONTROLS, the phone page's PASS button, or &pass= in the link): TAGS = tap a receiver's tag (hold = lob); PULL = the phone game's pull-back: press the QB, drag away from where
+     the ball should go, let go to throw (it lands where the ring is); BUTTONS = a controller face-button diamond (Y top, X left, B right, A bottom, RB above), tap = bullet, hold = lob. */
+  const tch = { ptrs: {}, stick: null, tagHold: null, pull: null, q: [] };
+  function pStyle() { return PASS_STYLES.indexOf(settings.passStyle) >= 0 ? settings.passStyle : 'TAGS'; }
   function TW() { return PHONE_FULL ? window.innerWidth : W; } function TH() { return PHONE_FULL ? window.innerHeight : H; }      /* v1.14: the touch space (the phone page works in CSS px) */
   function cvPt(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * TW() / r.width, y: (e.clientY - r.top) * TH() / r.height }; }
   function touchOn() { return settings.touch === 'ON' && (lab.mode === 'practice' || lab.mode === 'game') && (lab.stage === 'play' || (PHONE_FULL && lab.stage === 'result')) && !lab.settingsOpen && !lab.sheet; }
   function touchBtns() {      /* the on-screen buttons for this moment (canvas coords) */
     const st = lab.sim && lab.sim.state; if (!st) return []; const W2 = TW(), H2 = TH(), B = [], bw = TOUCH_K.BTN_W, bh = TOUCH_K.BTN_H, y = H2 - (settings.debug && !PHONE_FULL ? 66 : 12) - bh - 6;
     if (st.phase === 'pre') { B.push({ id: 'SNAP', x: W2 - bw - 12, y: y, w: bw, h: bh }); if (defMode()) B.push({ id: 'SPY', x: W2 - 2 * bw - 22, y: y, w: bw, h: bh, label: 'SPY ' + (lab.dSpy ? 'ON' : 'OFF') }); else { B.push({ id: 'PLAY+', x: W2 - 2 * bw - 22, y: y, w: bw * 0.8, h: bh, label: 'PLAY >', small: true }); B.push({ id: 'PLAY-', x: W2 - 2 * bw - 32 - bw * 0.8, y: y, w: bw * 0.8, h: bh, label: '< PLAY', small: true }); } }
-    if (PHONE_FULL) { B.push({ id: 'VIEW', x: W2 - 2 * PH.BTN_W - 10, y: 2, w: PH.BTN_W, h: PH.BANNER - 4, label: settings.camView === 'behind' ? 'BEHIND' : 'SIDE', small: true }); if (st.phase === 'pre') B.push({ id: 'SIDE', x: W2 - PH.BTN_W - 4, y: 2, w: PH.BTN_W, h: PH.BANNER - 4, label: defMode() ? 'D > O' : 'O > D', small: true }); }      /* v1.14: the phone strip's buttons */
+    if (PHONE_FULL) { B.push({ id: 'VIEW', x: W2 - 2 * PH.BTN_W - 10, y: 2, w: PH.BTN_W, h: PH.BANNER - 4, label: settings.camView === 'behind' ? 'BEHIND' : 'SIDE', small: true }); if (st.phase === 'pre') { B.push({ id: 'SIDE', x: W2 - PH.BTN_W - 4, y: 2, w: PH.BTN_W, h: PH.BANNER - 4, label: defMode() ? 'D > O' : 'O > D', small: true }); if (!defMode()) B.push({ id: 'PASS', x: W2 - 2 * PH.BTN_W - 16 - PH.PASS_W, y: 2, w: PH.PASS_W, h: PH.BANNER - 4, label: 'PASS: ' + pStyle(), small: true }); } let mx = W2; B.forEach(function (b) { if (b.y === 2) mx = Math.min(mx, b.x); }); B.push({ id: '3D', x: mx - 6 - PH.D3_W, y: 2, w: PH.D3_W, h: PH.BANNER - 4, label: '3D', small: true }); }      /* v1.14: the phone strip's buttons; v1.18 (#306): 3D opens the 3D page with the same options */
     return B;
   }
   function tagAt(pt) {      /* the receiver tag under a point (glyph circles are drawn 2.9 yd up, 4 px higher), within TAG_R */
@@ -49,18 +54,39 @@
     st.players.forEach(function (d) { if (d.side !== 'def') return; const p0 = cm.project(d.x, d.y, 1); if (p0.hide) return; const p = lab.v2s(p0.x, p0.y), q = Math.hypot(p.x - pt.x, p.y - pt.y); if (q < bd) { bd = q; best = d; } });
     return best;
   }
+  function passLive() { const st = lab.sim && lab.sim.state; return !!st && !defMode() && st.phase === 'live' && st.ball.state === 'held' && !st.run; }
+  function padBtns() {      /* v1.16 BUTTONS: the diamond, one button per receiver slot (slot 0..4 = X, Y, B, A, RB, as on the pad) */
+    if (pStyle() !== 'BUTTONS' || !passLive()) return []; const st = lab.sim.state, n = (st.targets || []).length, R = TOUCH_K.PAD_R, G = TOUCH_K.PAD_GAP, cx = TW() - TOUCH_K.PAD_EDGE - G - R, cy = TH() - TOUCH_K.PAD_EDGE - G - R;
+    const at = [[cx - G, cy], [cx, cy - G], [cx + G, cy], [cx, cy + G], [cx + G * 0.9, cy - G * 1.9]], B = [];
+    for (let i = 0; i < Math.min(n, 5); i++) B.push({ i: i, x: at[i][0], y: at[i][1], r: R, g: INPUT_MAP.padGlyphs[i], pill: i === 4 });
+    return B;
+  }
+  function padAt(pt) { return padBtns().find(function (b) { return b.pill ? Math.abs(pt.x - b.x) <= b.r * 1.35 && Math.abs(pt.y - b.y) <= b.r * 0.85 : Math.hypot(pt.x - b.x, pt.y - b.y) <= b.r + 4; }) || null; }
+  function qbScreen() { const st = lab.sim.state, cm = lab.drawCam, qb = st.players.find(function (q) { return q.pos === 'QB' && q.side === 'off'; }); if (!qb || !cm || !lab.v2s) return null; const p0 = cm.project(qb.x, qb.y, 1); return p0.hide ? null : { qb: qb, p: lab.v2s(p0.x, p0.y) }; }
+  function pullLand(p) {      /* v1.16 PULL: where a pull lands (field yards), or null if too short */
+    const q = qbScreen(), cm = lab.drawCam; if (!q || !cm) return null; let dx = p.x0 - p.x, dy = p.y0 - p.y; const m = Math.hypot(dx, dy); if (m < TOUCH_K.PULL_MIN) return null; if (m > TOUCH_K.PULL_MAX) { dx *= TOUCH_K.PULL_MAX / m; dy *= TOUCH_K.PULL_MAX / m; }
+    const v = cm.aimDir ? cm.aimDir(dx / TOUCH_K.PULL_MAX, dy / TOUCH_K.PULL_MAX) : { x: dx / TOUCH_K.PULL_MAX, y: dy / TOUCH_K.PULL_MAX }, qb = q.qb;
+    const x = qb.x + Math.max(-TOUCH_K.PULL_BACK, v.x * TOUCH_K.PULL_YD), y = Math.max(0.5, Math.min(CFG.FIELD_W - 0.5, qb.y + v.y * TOUCH_K.PULL_LAT));
+    return { x: x, y: y, kind: Math.hypot(x - qb.x, y - qb.y) <= TOUCH_K.PULL_BULLET ? 'bullet' : 'lob' };
+  }
   function inBtn(pt) { return touchBtns().find(function (b) { return pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h; }) || null; }
   cv.addEventListener('pointerdown', function (e) {
     if (!touchOn()) return; const pt = cvPt(e), st = lab.sim.state, now = performance.now() / 1000; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
     const b = inBtn(pt); if (b) { tch.q.push({ k: 'btn', id: b.id }); return; }
     if (defMode() && st.phase === 'pre') { const d = defAt(pt); if (d) { tch.q.push({ k: 'pick', id: d.id }); tch.ptrs[e.pointerId] = { k: 'drag', id: d.id, x: pt.x, y: pt.y }; return; } }
-    if (!defMode() && st.phase === 'live' && st.ball.state === 'held' && !st.run) { const i = tagAt(pt); if (i >= 0) { tch.ptrs[e.pointerId] = { k: 'tag', i: i, t0: now }; tch.tagHold = { i: i, t0: now }; return; } }
-    if (pt.x < W * TOUCH_K.LEFT || st.phase === 'pre') { tch.ptrs[e.pointerId] = { k: 'stick', x0: pt.x, y0: pt.y, x: pt.x, y: pt.y, t0: now }; tch.stick = tch.ptrs[e.pointerId]; return; }
+    if (pStyle() === 'PULL' && !defMode() && st.phase === 'pre') { const q = qbScreen(); if ((q && Math.hypot(pt.x - q.p.x, pt.y - q.p.y) <= TOUCH_K.PULL_R) || pt.x >= TW() * TOUCH_K.LEFT) { tch.ptrs[e.pointerId] = { k: 'pull', pre: true, snapped: false, x0: pt.x, y0: pt.y, x: pt.x, y: pt.y }; tch.pull = tch.ptrs[e.pointerId]; return; } }      /* v1.17: in PULL, dragging the QB (or the right side) before the snap snaps the ball, and the same drag aims, as in the phone game */
+    if (passLive()) { const ps = pStyle();
+      if (ps === 'BUTTONS') { const pb = padAt(pt); if (pb) { tch.ptrs[e.pointerId] = { k: 'tag', i: pb.i, t0: now }; tch.tagHold = { i: pb.i, t0: now, btn: true }; return; } }
+      else if (ps === 'PULL') { const q = qbScreen(); if ((q && Math.hypot(pt.x - q.p.x, pt.y - q.p.y) <= TOUCH_K.PULL_R) || pt.x >= TW() * TOUCH_K.LEFT) {      /* on the QB, or anywhere on the right side (room to pull when the QB is low on the screen) */ tch.ptrs[e.pointerId] = { k: 'pull', x0: pt.x, y0: pt.y, x: pt.x, y: pt.y }; tch.pull = tch.ptrs[e.pointerId]; return; } }
+      else { const i = tagAt(pt); if (i >= 0) { tch.ptrs[e.pointerId] = { k: 'tag', i: i, t0: now }; tch.tagHold = { i: i, t0: now }; return; } } }
+    if (pt.x < TW() * TOUCH_K.LEFT || st.phase === 'pre') { tch.ptrs[e.pointerId] = { k: 'stick', x0: pt.x, y0: pt.y, x: pt.x, y: pt.y, t0: now }; tch.stick = tch.ptrs[e.pointerId]; return; }
     tch.ptrs[e.pointerId] = { k: 'tap', t0: now };
   }, { passive: false });
-  cv.addEventListener('pointermove', function (e) { const p = tch.ptrs[e.pointerId]; if (!p) return; const pt = cvPt(e); if (p.k === 'stick' || p.k === 'drag') { p.dx = pt.x - p.x; p.dy = pt.y - p.y; p.x = pt.x; p.y = pt.y; if (p.k === 'drag') tch.q.push({ k: 'dragmv', id: p.id, dx: p.dx, dy: p.dy }); } });
+  cv.addEventListener('pointermove', function (e) { const p = tch.ptrs[e.pointerId]; if (!p) return; const pt = cvPt(e); if (p.k === 'pull') { p.x = pt.x; p.y = pt.y; if (p.pre && !p.snapped && Math.hypot(p.x - p.x0, p.y - p.y0) >= TOUCH_K.PULL_SNAP) { p.snapped = true; tch.q.push({ k: 'btn', id: 'SNAP' }); } return; } if (p.k === 'stick' || p.k === 'drag') { p.dx = pt.x - p.x; p.dy = pt.y - p.y; p.x = pt.x; p.y = pt.y; if (p.k === 'drag') tch.q.push({ k: 'dragmv', id: p.id, dx: p.dx, dy: p.dy }); } });
   function ptrEnd(e) {
     const p = tch.ptrs[e.pointerId]; if (!p) return; delete tch.ptrs[e.pointerId]; const now = performance.now() / 1000;
+    if (p.k === 'pull') { if (p.pre && !p.snapped) { tch.q.push({ k: 'btn', id: 'SNAP' }); if (tch.pull === p) tch.pull = null; return; }      /* a press with no drag just snaps (then press again to aim), as in the phone game */
+      const L = pullLand(p); if (L) tch.q.push({ k: 'throwat', x: L.x, y: L.y, kind: L.kind, t0: now }); if (tch.pull === p) tch.pull = null; return; }
     if (p.k === 'tag') { tch.q.push({ k: 'throw', i: p.i, lob: now - p.t0 >= (settings.holdTime || 0.25) }); tch.tagHold = null; }
     else if (p.k === 'tap' && now - p.t0 <= TOUCH_K.TAP_S) tch.q.push({ k: 'tap' });
     else if (p.k === 'stick') { if (now - p.t0 <= TOUCH_K.TAP_S && Math.hypot(p.x - p.x0, p.y - p.y0) < 8) tch.q.push({ k: 'tap' }); if (tch.stick === p) tch.stick = null; }
@@ -71,16 +97,17 @@
     const cm = lab.drawCam || camNow(); return cm.aimDir ? cm.aimDir(dx, dy) : { x: dx, y: dy };
   }
   function touchApply(out, now) {
-    if (!touchOn()) { tch.q = []; return; } const st = lab.sim.state;
+    if (!touchOn()) { tch.q = []; return; } const st = lab.sim.state, keep = [];
     tch.q.forEach(function (a) {
-      if (a.k === 'btn') { if (a.id === 'VIEW') { settings.camView = settings.camView === 'behind' ? 'side' : 'behind'; saveSettings(); if (phoneFullCams) { phoneFullCams.side.ready = false; } const c2 = PHONE_FULL ? phoneFullCam() : camNow(); if (c2.snapTo) c2.snapTo(st); return; } if (a.id === 'SIDE') { settings.youPlay = settings.youPlay === 'DEFENSE' ? 'OFFENSE' : 'DEFENSE'; saveSettings(); newPlay(); return; }
+      if (a.k === 'btn') { if (a.id === 'VIEW') { settings.camView = settings.camView === 'behind' ? 'side' : 'behind'; saveSettings(); if (phoneFullCams) { phoneFullCams.side.ready = false; } const c2 = PHONE_FULL ? phoneFullCam() : camNow(); if (c2.snapTo) c2.snapTo(st); return; } if (a.id === '3D') { const u = new URLSearchParams(location.search); u.set('phone', '1'); u.set('side', defMode() ? 'D' : 'O'); u.set('view', settings.camView === 'behind' ? 'behind' : 'side'); u.set('pass', pStyle().toLowerCase()); location.href = '3d.html?' + u.toString(); return; } if (a.id === 'PASS') { settings.passStyle = PASS_STYLES[(PASS_STYLES.indexOf(pStyle()) + 1) % PASS_STYLES.length]; saveSettings(); return; } if (a.id === 'SIDE') { settings.youPlay = settings.youPlay === 'DEFENSE' ? 'OFFENSE' : 'DEFENSE'; saveSettings(); newPlay(); return; }
         if (a.id === 'SNAP') out.actions.push({ t: 'SNAP' }); else if (a.id === 'PLAY+') out.ui.push({ t: 'CONCEPT', d: 1 }); else if (a.id === 'PLAY-') out.ui.push({ t: 'CONCEPT', d: -1 }); else if (a.id === 'SPY') out.ui.push({ t: 'SPY' }); }
       else if (a.k === 'pick' && defMode() && st.phase === 'pre') { lab.dctl = a.id; const d = st.players.find(function (q) { return q.id === a.id; }); if (d) lab.dPos = { pos: d.pos, y: d.y }; }
       else if (a.k === 'dragmv' && defMode() && st.phase === 'pre') { const d = st.players.find(function (q) { return q.id === a.id; }), cm = lab.drawCam; if (d && cm) { const sc = lab.viewBox.w / (cm.W || W), v = cm.aimDir ? cm.aimDir(a.dx, a.dy) : { x: a.dx, y: a.dy }, ppy = (cm.project(d.x, d.y, 0).s || 10) * sc; lab.sim.step(CFG.DT, [{ t: 'DSPOT', id: d.id, x: d.x + v.x / ppy, y: d.y + v.y / ppy / (cm.K || 1) }]); } }
+      else if (a.k === 'throwat') { if (st.phase === 'live' && st.ball.state === 'held') out.actions.push({ t: 'THROW_AT', x: a.x, y: a.y, kind: a.kind, scheme: 2 }); else if ((st.phase === 'pre' || st.phase === 'live') && performance.now() / 1000 - (a.t0 || 0) < TOUCH_K.PULL_WAIT) keep.push(a); }      /* a release right after the snap waits for the QB to have the ball */
       else if (a.k === 'throw' && st.phase === 'live' && st.ball.state === 'held') out.actions.push({ t: 'THROW', target: a.i, kind: a.lob ? 'lob' : 'bullet' });
       else if (a.k === 'tap' && st.phase === 'live') { if (defMode()) out.actions.push({ t: 'DSWITCH' }); else if (st.run || st.yac) out.actions.push({ t: 'JUKE' }); }
     });
-    tch.q = [];
+    tch.q = keep;
     const v = stickDir(); if (v && st.phase === 'live') { if (defMode()) out.actions.push({ t: 'DMOVE', x: v.x, y: v.y }); else if (st.run || st.yac) out.actions.push({ t: 'STEER', x: v.x, y: v.y }); else out.actions.push({ t: 'QBMOVE', x: v.x, y: v.y }); }
   }
   function defCallName(st) { const lv = (lab.dShadow && lab.dShadow.live) || st.live, sc = lv && lv.scheme; return (sc && LIVE_BY_ID[sc] ? LIVE_BY_ID[sc].name : (DEFENSE_NAMES[lab.di] || '?')) + (isFull() && !lab.liveSel ? ' (RANDOM)' : '') + (lab.dSpy ? ' + SPY' : ''); }
@@ -92,14 +119,14 @@
     const ring = lab.lastThrow ? { x: lab.lastThrow.x, y: lab.lastThrow.y, r: Math.max(CFG.RING_MIN, Math.min(CFG.RING_MAX, CFG.RING_BASE + CFG.RING_ACC * qb.rt.acc)) * (lab.lastThrow.bullet ? CFG.RING_BULLET_FIX || CFG.BULLET_RING : 1) } : null;
     ctx.fillStyle = '#0e1424'; ctx.fillRect(0, 0, w, h);
     ctx.save(); ctx.translate(0, B); ctx.beginPath(); ctx.rect(0, 0, w, h - B); ctx.clip();
-    drawWorld(ctx, pc, st, { why: false, qbEyes: settings.qbEyes !== false, eyes: st.phase === 'pre' ? lab.eyes0 : (st.qb ? st.qb.look : null), showRoutes: settings.routes && !(defMode() && st.phase === 'pre'), glyphs: input.glyphs(), holding: null, aim: null, ring: ring, uniOff: uniOff, uniDef: uniDef, fdX: lab.fdX });
+    drawWorld(ctx, pc, st, { why: false, qbEyes: settings.qbEyes !== false, eyes: st.phase === 'pre' ? lab.eyes0 : (st.qb ? st.qb.look : null), showRoutes: settings.routes && !(defMode() && st.phase === 'pre'), glyphs: tGlyphs(), holding: null, aim: null, ring: ring, uniOff: uniOff, uniDef: uniDef, fdX: lab.fdX });
     phoneArrows(ctx, pc, st, w, h - B);
     if (defMode() && st.phase !== 'dead') drawDefYou(pc, st, true);
     ctx.restore();
     lab.v2s = function (x, y) { return { x: x, y: y + B }; }; lab.drawCam = pc; lab.viewBox = { x: 0, y: B, w: w, h: h - B };
     ctx.fillStyle = 'rgba(10,16,34,.94)'; ctx.fillRect(0, 0, w, B); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#ffd400';
     let txt; if (defMode()) { const id = st.phase === 'pre' ? lab.dctl : (st.ctl || lab.dctl), jb = defJob(st, id); txt = 'CALL: ' + defCallName(st) + '   YOU: ' + defName(id) + (jb.text ? ' · ' + jb.text : ''); } else txt = playLabel().replace('PLAY: ', '') + '  vs  ' + defLabel();
-    const maxW = w - 2 * PH.BTN_W - 24; while (txt.length > 4 && ctx.measureText(txt).width > maxW) txt = txt.slice(0, -2); ctx.fillText(txt, 8, B / 2);
+    let mxB = w; touchBtns().forEach(function (b) { if (b.y === 2) mxB = Math.min(mxB, b.x); }); const maxW = mxB - 18; while (txt.length > 4 && ctx.measureText(txt).width > maxW) txt = txt.slice(0, -2); ctx.fillText(txt, 8, B / 2);
     if (lab.stage === 'result' && lab.last) {
       const pn = playNote(), lines = [resultText(lab.last)].concat(pn && pn.line ? [pn.line] : []);
       ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; const bw2 = Math.min(w - 20, 560), by2 = B + 8;
@@ -109,11 +136,18 @@
     }
     drawTouch();
   }
+  function tGlyphs() { return settings.touch === 'ON' && pStyle() === 'BUTTONS' ? INPUT_MAP.padGlyphs : input.glyphs(); }      /* v1.16: with BUTTONS the tags show the button letters */
   function drawTouch() {      /* the buttons, the thumb stick and a held tag's lob ring */
     if (!touchOn()) return; ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 15px monospace';
     touchBtns().forEach(function (b) { ctx.font = b.small ? 'bold 12px monospace' : 'bold 15px monospace'; ctx.fillStyle = b.id === 'SNAP' ? 'rgba(46,160,90,.85)' : 'rgba(40,60,110,.85)'; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.strokeStyle = '#dfe8ff'; ctx.lineWidth = 1.5; ctx.strokeRect(b.x, b.y, b.w, b.h); ctx.fillStyle = '#fff'; ctx.fillText(b.label || b.id, b.x + b.w / 2, b.y + b.h / 2); });
     const s = tch.stick; if (s) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s.x0, s.y0, TOUCH_K.STICK_R, 0, 7); ctx.stroke(); const dx = s.x - s.x0, dy = s.y - s.y0, m = Math.hypot(dx, dy), k = m > TOUCH_K.STICK_R ? TOUCH_K.STICK_R / m : 1; ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.arc(s.x0 + dx * k, s.y0 + dy * k, 14, 0, 7); ctx.fill(); }
-    const h = tch.tagHold; if (h && lab.drawCam && lab.v2s) { const st = lab.sim.state, r = st.players.find(function (q) { return q.id === (st.targets || [])[h.i]; }); if (r) { const p0 = lab.drawCam.project(r.x, r.y, 2.9), p = lab.v2s(p0.x, p0.y - 4), f = Math.min(1, (performance.now() / 1000 - h.t0) / (settings.holdTime || 0.25)); ctx.strokeStyle = f >= 1 ? '#ffffff' : '#ffd400'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 16, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); if (f >= 1) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText('LOB', p.x, p.y - 24); } } }
+    padBtns().forEach(function (b) { const col = GLYPH_COL[b.g] || '#ccc', hd = tch.tagHold && tch.tagHold.btn && tch.tagHold.i === b.i; ctx.globalAlpha = hd ? 1 : 0.72; ctx.fillStyle = col; ctx.beginPath(); if (b.pill) { const w2 = b.r * 1.35, h2 = b.r * 0.75; ctx.moveTo(b.x - w2 + h2, b.y - h2); ctx.arc(b.x + w2 - h2, b.y, h2, -Math.PI / 2, Math.PI / 2); ctx.arc(b.x - w2 + h2, b.y, h2, Math.PI / 2, Math.PI * 1.5); } else ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(16,24,40,.9)'; ctx.stroke(); ctx.fillStyle = b.g === 'Y' ? '#111' : '#fff'; ctx.font = 'bold ' + (b.pill ? 13 : 18) + 'px sans-serif'; ctx.fillText(b.g, b.x, b.y + 1);
+      if (hd) { const f = Math.min(1, (performance.now() / 1000 - tch.tagHold.t0) / (settings.holdTime || 0.25)); ctx.strokeStyle = f >= 1 ? '#ffffff' : '#ffd400'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); if (f >= 1) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText('LOB', b.x, b.y - b.r - 14); } } });
+    if (pStyle() === 'PULL' && !defMode() && lab.sim.state.phase !== 'over' && (passLive() || lab.sim.state.phase === 'pre' || tch.pull)) { const q = qbScreen(); if (q) { const pl = tch.pull; ctx.strokeStyle = 'rgba(255,255,255,' + (pl ? 0.9 : 0.45) + ')'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(q.p.x, q.p.y, TOUCH_K.PULL_R * 0.6, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      if (!pl) { ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = 'bold 10px monospace'; ctx.fillText('PULL', q.p.x, q.p.y + TOUCH_K.PULL_R * 0.6 + 9); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText('OR PULL BACK HERE', TW() * (1 + TOUCH_K.LEFT) / 2, TH() - 16); }
+      else { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(pl.x0, pl.y0); ctx.lineTo(pl.x, pl.y); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(pl.x0, pl.y0, 5, 0, 7); ctx.fill(); const L = pullLand(pl), cm = lab.drawCam;
+        if (L && cm) { const t0 = cm.project(L.x, L.y, 0); if (!t0.hide) { const t = lab.v2s(t0.x, t0.y), c = L.kind === 'bullet' ? '#ffd400' : '#ffffff', rr = Math.max(8, (t0.s || 10) * 1.2); ctx.setLineDash([5, 5]); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.p.x, q.p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(t.x, t.y, rr, rr * (t0.k || 1), 0, 0, 7); ctx.stroke(); ctx.fillStyle = c; ctx.font = 'bold 11px monospace'; ctx.fillText((L.kind === 'bullet' ? 'BULLET ' : 'LOB ') + Math.round(L.x - q.qb.x) + ' YD', t.x, t.y - rr - 10); } } if (L) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(pl.x - 44, pl.y + 14, 88, 18); ctx.fillStyle = L.kind === 'bullet' ? '#ffd400' : '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText((L.kind === 'bullet' ? 'BULLET ' : 'LOB ') + Math.round(L.x - q.qb.x) + ' YD', pl.x, pl.y + 23); } } } }
+    const h = tch.tagHold && !tch.tagHold.btn ? tch.tagHold : null; if (h && lab.drawCam && lab.v2s) { const st = lab.sim.state, r = st.players.find(function (q) { return q.id === (st.targets || [])[h.i]; }); if (r) { const p0 = lab.drawCam.project(r.x, r.y, 2.9), p = lab.v2s(p0.x, p0.y - 4), f = Math.min(1, (performance.now() / 1000 - h.t0) / (settings.holdTime || 0.25)); ctx.strokeStyle = f >= 1 ? '#ffffff' : '#ffd400'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 16, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); if (f >= 1) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText('LOB', p.x, p.y - 24); } } }
     ctx.restore();
   }
   const PHONE_SIZES = { '844x390': [844, 390], '667x375': [667, 375] };
@@ -174,7 +208,7 @@
     if (!(s.freeFov >= 30 && s.freeFov <= 100)) s.freeFov = 60; if (!s.freeCam || typeof s.freeCam !== 'object') s.freeCam = DEFAULT_SETTINGS.freeCam;
     if (PC_AI.MODES.indexOf(s.aiOff) < 0) s.aiOff = 'OFF'; if (PC_AI.SKILLS.indexOf(s.aiSkill) < 0) s.aiSkill = DEFAULT_SETTINGS.aiSkill; if (s.aiStyle !== 'SCRAMBLER' && s.aiStyle !== 'TYPE') s.aiStyle = 'POCKET'; if (['AUTO', 'POCKET', 'HYBRID', 'SCRAMBLER', 'DUAL'].indexOf(s.qbType) < 0) s.qbType = 'AUTO'; if (PC_AI.RUNPLAYS.indexOf(s.aiRunPlay) < 0) s.aiRunPlay = DEFAULT_SETTINGS.aiRunPlay; if (PC_AI.SPEEDS.indexOf(s.aiSpeed) < 0) s.aiSpeed = 1; if (!(s.aiSeed >= 0 && s.aiSeed <= 1e9)) s.aiSeed = 1; s.aiSeed = Math.floor(s.aiSeed);      /* v0.19 */
     if (REALISM.indexOf(s.realism) < 0) s.realism = 'SIM'; if (s.startIn !== 'GAME') s.startIn = 'PLAYS'; if (s.youPlay !== 'DEFENSE') s.youPlay = 'OFFENSE'; if (!PHONE_SIZES[s.phoneTest]) s.phoneTest = 'OFF'; if (s.touch !== 'ON') s.touch = 'OFF';
-    if (new URLSearchParams(location.search).get('phone') === '1') { const u = new URLSearchParams(location.search); s.touch = 'ON'; s.realism = 'SIM'; s.startIn = 'PLAYS'; s.liveDefense = 'ADVANCED'; s.debug = false; s.phoneTest = 'OFF'; if (u.get('view') === 'behind' || u.get('view') === 'side') s.camView = u.get('view'); else if (s.camView !== 'behind') s.camView = 'side'; if (u.get('side') === 'D') s.youPlay = 'DEFENSE'; else if (u.get('side') === 'O') s.youPlay = 'OFFENSE'; }      /* v1.14: ?phone=1 presets */ if (!(s.snapZoom >= 1 && s.snapZoom <= 2)) s.snapZoom = 1.25; if (s.lobBy !== 'HOLD') s.lobBy = 'RT'; if (typeof s.holdPower !== 'boolean') s.holdPower = true; if (typeof s.qbEyes !== 'boolean') s.qbEyes = true; if (!s.mig37) { s.mig37 = true; s.hybridMax = 2.5; s.liveDefense = 'FULL'; }      /* v0.37 (once): a smaller throw adjustment (owner) and the real coverages (FULL) */      /* v0.28 */
+    if (new URLSearchParams(location.search).get('phone') === '1') { const u = new URLSearchParams(location.search); s.touch = 'ON'; s.realism = 'SIM'; s.startIn = 'PLAYS'; s.liveDefense = 'ADVANCED'; s.debug = false; s.phoneTest = 'OFF'; if (u.get('view') === 'behind' || u.get('view') === 'side') s.camView = u.get('view'); else if (s.camView !== 'behind') s.camView = 'side'; if (u.get('side') === 'D') s.youPlay = 'DEFENSE'; else if (u.get('side') === 'O') s.youPlay = 'OFFENSE'; const ps = (u.get('pass') || '').toUpperCase(); if (PASS_STYLES.indexOf(ps) >= 0) s.passStyle = ps; }      /* v1.14: ?phone=1 presets */ if (PASS_STYLES.indexOf(s.passStyle) < 0) s.passStyle = 'TAGS'; if (!(s.snapZoom >= 1 && s.snapZoom <= 2)) s.snapZoom = 1.25; if (s.lobBy !== 'HOLD') s.lobBy = 'RT'; if (typeof s.holdPower !== 'boolean') s.holdPower = true; if (typeof s.qbEyes !== 'boolean') s.qbEyes = true; if (!s.mig37) { s.mig37 = true; s.hybridMax = 2.5; s.liveDefense = 'FULL'; }      /* v0.37 (once): a smaller throw adjustment (owner) and the real coverages (FULL) */      /* v0.28 */
     if (s.liveDefense !== 'FULL' && s.liveDefense !== 'ADVANCED') s.liveDefense = 'BASIC';      /* v0.15: an old save has no such key (BASIC); anything else is read as BASIC */
     if (s.scheme !== 1 && s.scheme !== 2 && s.scheme !== 3) s.scheme = 1;      /* v0.11.1: a saved scheme 4 (removed) falls back to 1; saved pull settings are not read at all */
     return s;
@@ -557,6 +591,7 @@
     { k: 'liveDefense', pg: 'GAME', s: 'LIVE DEFENSE', label: 'LIVE DEFENSE (BASIC / FULL 14 / ADVANCED 41, next game)', vals: ['BASIC', 'FULL', 'ADVANCED'] },
     { k: 'runsInRandom', pg: 'GAME', s: 'RUNS IN RANDOM', label: 'RUN PLAYS IN RANDOM (next game)', vals: [false, true] },
     { k: 'leagueShift', pg: 'GAME', s: 'LEAGUE SHIFT', label: 'LEAGUE SHIFT (next game, a file)', vals: [true, false] },
+    { k: 'passStyle', pg: 'CONTROLS', s: 'PASS STYLE', label: 'PASS STYLE with TOUCH (TAGS = tap a receiver\'s tag, hold for a lob; PULL = press the QB and pull back away from where the ball should go; BUTTONS = a controller diamond: X Y B A and RB, tap = bullet, hold = lob)', vals: PASS_STYLES },
     { k: 'holdTime', pg: 'CONTROLS', s: 'LOB HOLD TIME', label: 'LOB HOLD TIME (s)', vals: [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6] },
     { k: 'deadzone', pg: 'CONTROLS', s: 'STICK DEAD ZONE', label: 'STICK DEAD ZONE', vals: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5] },
     { k: 'aimSens', pg: 'CONTROLS', s: 'AIM SENSITIVITY', label: 'AIM SENSITIVITY (x, scheme 2)', vals: [0.5, 0.75, 1, 1.25, 1.5, 2, 3] },
@@ -1105,7 +1140,7 @@
     const ring = lab.lastThrow ? { x: lab.lastThrow.x, y: lab.lastThrow.y, r: Math.max(CFG.RING_MIN, Math.min(CFG.RING_MAX, CFG.RING_BASE + CFG.RING_ACC * qb.rt.acc)) * (lab.lastThrow.bullet ? CFG.RING_BULLET_FIX || CFG.BULLET_RING : 1) } : null;
     const sctx = { phase: st.phase, settings: settings, world: lab.world, rt: input.rt(), dt: 0 };
     if (!phoneOn()) { lab.v2s = function (x, y) { return { x: x, y: y }; }; lab.drawCam = cam; lab.viewBox = { x: 0, y: 0, w: W, h: H }; }      /* v1.11 */
-    (phoneOn() ? function (c2, cm, s2, o) { drawPhone(s2, o); } : drawWorld)(ctx, cam, st, { why: !!settings.why, qbEyes: settings.qbEyes !== false, eyes: st.phase === 'pre' ? lab.eyes0 : (st.qb ? st.qb.look : null), showRoutes: settings.routes && !(defMode() && st.phase === 'pre'), glyphs: input.glyphs(), holding: defMode() ? null : input.scheme.holding(performance.now() / 1000, sctx), aim: defMode() ? null : input.scheme.view(performance.now() / 1000, sctx), ring: ring, uniOff: uniOff, uniDef: uniDef, fdX: lab.fdX });
+    (phoneOn() ? function (c2, cm, s2, o) { drawPhone(s2, o); } : drawWorld)(ctx, cam, st, { why: !!settings.why, qbEyes: settings.qbEyes !== false, eyes: st.phase === 'pre' ? lab.eyes0 : (st.qb ? st.qb.look : null), showRoutes: settings.routes && !(defMode() && st.phase === 'pre'), glyphs: tGlyphs(), holding: defMode() ? null : input.scheme.holding(performance.now() / 1000, sctx), aim: defMode() ? null : input.scheme.view(performance.now() / 1000, sctx), ring: ring, uniOff: uniOff, uniDef: uniDef, fdX: lab.fdX });
     if (defMode() && st.phase !== 'dead' && !phoneOn()) drawDefYou(cam, st);      /* v1.03 (not in PHONE TEST yet) */
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     /* top bar */

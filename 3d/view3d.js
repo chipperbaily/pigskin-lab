@@ -79,7 +79,12 @@ const V3D = (function () {
   const set = { shadows: true, cone: true, quality: 'HIGH', bodies: 'PLAYER', physics: false };      /* 0.8: PLAYER = the football player model; MODELS = the 0.6 padded mannequin (shown as PADDED) */      /* physics falls: off by default (owner: 'way too loose and raggedy') */
   try { const o = JSON.parse(localStorage.getItem(L3D_SET_KEY) || '{}'); if (typeof o.shadows === 'boolean') set.shadows = o.shadows; if (typeof o.cone === 'boolean') set.cone = o.cone; if (o.quality === 'LOW') set.quality = 'LOW'; if (o.bodies === 'SHAPES') set.bodies = 'SHAPES'; if (o.bodies === 'PADDED') set.bodies = 'MODELS'; if (o.bodies === 'FIGURE') set.bodies = 'FIGURE'; if (o.physics === true) set.physics = true; } catch (e) {}
   const PHONE = /[?&]phone=1/.test(location.search);      /* 1.16: the phone page (lab3d.html?phone=1, online pc/3d.html?phone=1): the lab's phone layout with the 3D view in it */
-  if (PHONE && !/[?&]q=high/i.test(location.search)) { set.quality = 'LOW'; set.shadows = false; }      /* lighter on a phone (&q=high for the full look) */
+  if (PHONE && !/[?&]q=high/i.test(location.search)) { set.quality = 'LOW'; set.shadows = false; }
+  if (PHONE) set.cone = false;
+  if (PHONE) window.addEventListener('pointerdown', function (e) {      /* 1.18 (owner: "if click snap before they are set, it just gets them set"): like a snap key (snapgate3d.js), a tap on the right side
+                                                                      (SNAP, or the PULL drag-to-snap) while the players still walk in lines them up instead of snapping; the next tap snaps */
+    const lab = window.__lab, st = lab && lab.sim && lab.sim.state; if (!st || st.phase !== 'pre' || !walking() || e.clientY < 34 || e.clientX < window.innerWidth * 0.55) return;
+    hurry(); e.stopPropagation(); e.preventDefault(); }, true);      /* 1.18 (owner: "turn off the qb eyes cone for the phone app") */      /* lighter on a phone (&q=high for the full look) */
   if (set.bodies === 'FIGURE' && typeof L3D_FIGURE === 'undefined') set.bodies = 'PLAYER';
   function saveSet() { try { localStorage.setItem(L3D_SET_KEY, JSON.stringify(Object.assign({}, set, { bodies: set.bodies === 'MODELS' ? 'PADDED' : set.bodies }))); } catch (e) {} }
   const nextBodies = function (b) { let n = b; for (let i = 0; i < 4; i++) { n = n === 'PLAYER' ? 'FIGURE' : n === 'FIGURE' ? 'MODELS' : n === 'MODELS' ? 'SHAPES' : 'PLAYER'; if (!(n === 'FIGURE' && typeof L3D_FIGURE === 'undefined') && !(n === 'MODELS' && MOD.noMesh)) break; } return n; };      /* 1.16: skips a body the page doesn't have (the online copy has no FIGURE and no X Bot skin) */      /* 0.9: F9 / R3 cycle PLAYER, FIGURE, PADDED, SHAPES */
@@ -2152,16 +2157,34 @@ const V3D = (function () {
   let hudW = 960, hudH = 540;
   function camHook(lab) {
     if (lab.__l3dCam) return; lab.__l3dCam = true; let inner = lab.drawCam;
-    const ad = { K: 1, get W() { return hudW; }, aimDir: function (sx, sy) { return inner && inner.aimDir ? inner.aimDir(sx, sy) : { x: sx, y: sy }; },
+    const ad = { K: 1, get W() { return hudW; }, aimDir: function (sx, sy) {      /* 1.18: a screen direction turned into a field direction by the 3D camera itself (at the QB), same length: the PULL pass and the drags go where the finger points on this view */
+        const st = lab.sim && lab.sim.state, qb = st && st.players.find(function (q) { return q.pos === 'QB' && q.side === 'off'; }), x0 = qb ? qb.x : (st ? st.los : 50), y0 = qb ? qb.y : FW / 2;
+        const o = scr(x0, y0, 0, hudW, hudH), a = scr(x0 + 1, y0, 0, hudW, hudH), b = scr(x0, y0 + 1, 0, hudW, hudH);
+        const ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1, ux = ax / la, uy = ay / la, vx = bx / lb, vy = by / lb, det = ux * vy - vx * uy;
+        if (Math.abs(det) < 1e-3) return inner && inner.aimDir ? inner.aimDir(sx, sy) : { x: sx, y: sy };
+        let fx = (sx * vy - vx * sy) / det, fy = (ux * sy - sx * uy) / det; const m = Math.hypot(sx, sy), f = Math.hypot(fx, fy); if (f > 0) { fx *= m / f; fy *= m / f; }
+        return { x: fx, y: fy }; },
       project: function (x, y, z) { const p = scr(x, y, z || 0, hudW, hudH), a = scr(x + 1, y, z || 0, hudW, hudH), b = scr(x, y + 1, z || 0, hudW, hudH); p.s = Math.max(Math.hypot(a.x - p.x, a.y - p.y), Math.hypot(b.x - p.x, b.y - p.y)); return p; } };
     Object.defineProperty(lab, 'drawCam', { configurable: true, get: function () { return R && !failed && view !== 'free' && !(window.RP3D && RP3D.state.on) ? ad : inner; }, set: function (v) { inner = v; } });
   }
-  let phoneA = null;
-  function phoneLink() {      /* 1.16: the 2D | 3D switch: a small link in the top strip, to the 2D phone page with the same options */
-    if (phoneA) return; phoneA = document.createElement('a'); const q = location.search;
-    phoneA.href = './' + (/3d\.html$/.test(location.pathname) ? '' : 'index.html') + q; phoneA.textContent = '2D';
-    phoneA.style.cssText = 'position:fixed;top:2px;right:148px;width:40px;height:30px;line-height:27px;text-align:center;font:bold 12px monospace;color:#fff;background:rgba(40,60,110,.95);border:1.5px solid #dfe8ff;text-decoration:none;z-index:5;box-sizing:border-box';
-    document.body.appendChild(phoneA);
+  let phoneA = null, phoneS = null;
+  function phoneLink(state) {      /* 1.16: the 2D | 3D switch in the top strip. 1.18: the lab (v1.18) draws its own '3D' button there; on this page a 2D link sits right over it,
+                                      with the same options (side, view, pass style), and the SOUND / MUTED button (1.17, owner: "give a way to mute") just left of it */
+    const S = window.__lab && __lab.settings && __lab.settings(); if (!S) return;
+    if (!phoneA) {
+      phoneA = document.createElement('a'); phoneA.textContent = '2D'; phoneA.href = '#';
+      phoneA.style.cssText = 'position:fixed;top:2px;width:44px;height:30px;line-height:27px;text-align:center;font:bold 12px monospace;color:#fff;background:rgb(40,60,110);border:1.5px solid #dfe8ff;text-decoration:none;z-index:5;box-sizing:border-box';
+      phoneA.addEventListener('click', function (e) { e.preventDefault(); const S2 = __lab.settings(), u = new URLSearchParams(location.search); u.set('phone', '1'); u.set('side', S2.youPlay === 'DEFENSE' ? 'D' : 'O'); u.set('view', S2.camView === 'behind' ? 'behind' : 'side'); if (S2.passStyle) u.set('pass', String(S2.passStyle).toLowerCase()); location.href = (/3d\.html$/.test(location.pathname) ? './pclab.html?' : './index.html?') + u.toString(); });      /* 1.18: in the pigskin-lab repo ./ is the launcher; the 2D page is pclab.html */
+      document.body.appendChild(phoneA);
+      if (typeof SND3D !== 'undefined') {
+        phoneS = document.createElement('a'); phoneS.href = '#'; phoneS.style.cssText = phoneA.style.cssText; phoneS.style.width = '60px';
+        const lbl = function () { const off = /OFF/.test(SND3D.label()); phoneS.textContent = off ? 'MUTED' : 'SOUND'; phoneS.style.color = off ? '#ff9a9a' : '#fff'; };
+        phoneS.addEventListener('click', function (e) { e.preventDefault(); SND3D.setVol(/OFF/.test(SND3D.label()) ? 100 : 0); lbl(); });
+        lbl(); document.body.appendChild(phoneS);
+      }
+    }
+    const W2 = window.innerWidth, pre = state.phase === 'pre', def = S.youPlay === 'DEFENSE', mx = pre && !def ? W2 - 2 * 64 - 16 - 104 : W2 - 2 * 64 - 10, x3 = mx - 6 - 44;      /* where lab.js (v1.18 PH) puts its 3D button */
+    phoneA.style.left = x3 + 'px'; if (phoneS) phoneS.style.left = (x3 - 6 - 60) + 'px';
   }
 
   /* ---------------- the replacement for drawWorld ---------------- */
@@ -2173,7 +2196,7 @@ const V3D = (function () {
     fps.n++; if (now - fps.t0 >= 500) { fps.val = Math.round(fps.n * 1000 / (now - fps.t0)); fps.n = 0; fps.t0 = now; }
     if (lastNowP && now - lastNowP > PERF_LOG.MS && !document.hidden) { PERF_LOG.list.push({ at: new Date().toISOString().slice(11, 19), ms: Math.round(now - lastNowP), ph: state.phase, t: +(state.t || 0).toFixed(2), calls: R ? R.info.render.calls : 0, bodies: Object.keys(bodies).length, replay: !!(window.RP3D && RP3D.state.on) }); if (PERF_LOG.list.length > PERF_LOG.N) PERF_LOG.list.shift(); }
     lastNowP = now;      /* 1.9 (owner: frame rate into the 40s): the slow frames (over PERF_LOG.MS ms) are kept, and a replay mark (M) saves them with the film */
-    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) phoneLink();
+    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) phoneLink(state);
     /* L3D 0.2: two 3D views. The lab's own view setting picks them, so its stick directions follow: SIDE = the TV sideline view, BEHIND = behind the QB.
        RB / V steps through the lab's list (SIDE, BEHIND, ISO, FREE); ISO and FREE have no 3D view, so they jump on to the other 3D view. The page opens BEHIND. */
     if (S) {

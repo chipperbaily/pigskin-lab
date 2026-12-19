@@ -4,7 +4,7 @@
    U144 = pixel-pigskin-updates-v144-v153.md, U161/U162/U165/U174/U187 = the update notes of those versions,
    BOT = pixel-pigskin-bot-smart.md, DATA = pixel-pigskin-data-model-draft.md. "mine" = not in the docs, my choice.
    Where an old design doc and a newer update note differ, the NEWER note is used (named below). */
-const PC_VERSION = '1.14';
+const PC_VERSION = '1.18';
 
 const PHONE_Y0 = (53.3 - 40) / 2;   /* shift from the phone's 0..40 field to the 0..53.3 field */
 const CFG = {
@@ -182,7 +182,8 @@ const INPUT_MAP = {
    qLen        v0.8: quarter length in game seconds, 60 / 90 / 150 (read when a game starts)
    diff        v0.8: difficulty 1-10 (5 = the phone's default); k = diff - 5 moves the CPU's drives only (read when a game starts)
    deadzone    existing setting; now applies to the stick in schemes 2 and 3 (radial, and the rest of the stick range is rescaled) */
-const DEFAULT_SETTINGS = { touch: 'OFF', phoneTest: 'OFF', youPlay: 'OFFENSE', holdTime: 0.25, deadzone: 0.15, speed: 1, routes: true, debug: true, scheme: 1, aimSens: 1.25, stickCurve: 'squared', aimAssist: 1, hybridMax: 2.5, camView: 'side', isoZoom: 1, isoAngle: 32, isoCorner: 'left', isoAim: 'SCREEN', freeFov: 60, freeCam: { yaw: 0, pitch: 28, dist: 36, follow: 'FOLLOW', fx: 60, fy: 26.65 }, camDist: 16, camHeight: 12, camZoom: 0.85, aimStick: 'left', qLen: 90, diff: 5, leagueShift: true, callDefense: true, runsInRandom: false, liveDefense: 'FULL', aiOff: 'OFF', aiSkill: 'real', aiSeed: 1, aiSpeed: 1, aiRead: false, aiBrake: true, aiRunPlay: 'outside' };      /* v0.19: AI OFFENSE (OFF / WATCH / ASSIST), the brain's skill preset and seed, the WATCH speed (1, 2, 4), the read-vs-truth readout */
+const PASS_STYLES = ['TAGS', 'PULL', 'BUTTONS'];      /* v1.16 the touch pass styles */
+const DEFAULT_SETTINGS = { touch: 'OFF', passStyle: 'TAGS', phoneTest: 'OFF', youPlay: 'OFFENSE', holdTime: 0.25, deadzone: 0.15, speed: 1, routes: true, debug: true, scheme: 1, aimSens: 1.25, stickCurve: 'squared', aimAssist: 1, hybridMax: 2.5, camView: 'side', isoZoom: 1, isoAngle: 32, isoCorner: 'left', isoAim: 'SCREEN', freeFov: 60, freeCam: { yaw: 0, pitch: 28, dist: 36, follow: 'FOLLOW', fx: 60, fy: 26.65 }, camDist: 16, camHeight: 12, camZoom: 0.85, aimStick: 'left', qLen: 90, diff: 5, leagueShift: true, callDefense: true, runsInRandom: false, liveDefense: 'FULL', aiOff: 'OFF', aiSkill: 'real', aiSeed: 1, aiSpeed: 1, aiRead: false, aiBrake: true, aiRunPlay: 'outside' };      /* v0.19: AI OFFENSE (OFF / WATCH / ASSIST), the brain's skill preset and seed, the WATCH speed (1, 2, 4), the read-vs-truth readout */
 const SCHEME_NAMES = { 1: 'FACE BUTTONS', 2: 'FREE AIM', 3: 'HYBRID' };
 const PC_AIM = {
   ASSIST_PULL: 0.7,        /* scheme 2: share of the way to the receiver's spot the ring is pulled when the ring is on top of it, falling to 0 at the assist distance (mine) */
