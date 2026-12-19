@@ -8,7 +8,7 @@
 const CAM3D = {
   BACK: 20,          /* 1.14 (owner's Madden clip: higher and farther back, the whole formation and most of the defense): 20 (was 16). yards behind the QB */
   HEIGHT: 15,        /* 1.14: 15 (was 12). yards above the grass */
-  LOOK_AHEAD: 12,     /* the camera looks at the grass this far ahead of the QB: sets the pitch (0.6: 14 -> 9, so the QB sits higher on the screen) */
+  LOOK_AHEAD: 12, LOOK_AHEAD_PHONE: 5,     /* the camera looks at the grass this far ahead of the QB: sets the pitch (0.6: 14 -> 9, so the QB sits higher on the screen) */
   HFOV: 70,          /* degrees across at zoom 1 */
   FOLLOW_X: 2.5, FOLLOW_Y: 2.0,   /* follow speed (per second) */
   BALL_PULL: 0.35,   /* with the ball carried, the camera drifts this share of the way toward it */
@@ -77,7 +77,8 @@ const V3D = (function () {
   const T = window.THREE;
   const FW = CFG.FIELD_W, FL = CFG.FIELD_LEN;
   const set = { shadows: true, cone: true, quality: 'HIGH', bodies: 'PLAYER', physics: false };      /* 0.8: PLAYER = the football player model; MODELS = the 0.6 padded mannequin (shown as PADDED) */      /* physics falls: off by default (owner: 'way too loose and raggedy') */
-  try { const o = JSON.parse(localStorage.getItem(L3D_SET_KEY) || '{}'); if (typeof o.shadows === 'boolean') set.shadows = o.shadows; if (typeof o.cone === 'boolean') set.cone = o.cone; if (o.quality === 'LOW') set.quality = 'LOW'; if (o.bodies === 'SHAPES') set.bodies = 'SHAPES'; if (o.bodies === 'PADDED') set.bodies = 'MODELS'; if (o.bodies === 'FIGURE') set.bodies = 'FIGURE'; if (o.physics === true) set.physics = true; } catch (e) {}
+  try { const o = JSON.parse(localStorage.getItem(L3D_SET_KEY) || '{}'); if (typeof o.shadows === 'boolean') set.shadows = o.shadows; if (typeof o.cone === 'boolean') set.cone = o.cone; if (o.quality === 'LOW') set.quality = 'LOW'; if (o.bodies === 'SHAPES') set.bodies = 'SHAPES'; if (o.bodies === 'PADDED') set.bodies = 'MODELS'; if (o.bodies === 'FIGURE') set.bodies = 'FIGURE'; if (o.physics === true) set.physics = true; if (o.flip === true) set.flip = true; } catch (e) {}
+  if (/[?&]flip=1/.test(location.search)) set.flip = true; else if (/[?&]flip=0/.test(location.search)) set.flip = false;
   const PHONE = /[?&]phone=1/.test(location.search);      /* 1.16: the phone page (lab3d.html?phone=1, online pc/3d.html?phone=1): the lab's phone layout with the 3D view in it */
   if (PHONE && !/[?&]q=high/i.test(location.search)) { set.quality = 'LOW'; set.shadows = false; }
   if (PHONE) set.cone = false;
@@ -136,6 +137,7 @@ const V3D = (function () {
       else if (e.key === 'F7') { set.cone = !set.cone; saveSet(); e.preventDefault(); }
       else if (e.key === 'F8') { set.quality = set.quality === 'HIGH' ? 'LOW' : 'HIGH'; saveSet(); e.preventDefault(); }
       else if (e.key === 'F10') { set.physics = !set.physics; saveSet(); e.preventDefault(); }
+      else if (e.key === 'F2') { set.flip = !set.flip; saveSet(); e.preventDefault(); }      /* 1.20: F2 flips the SIDE view */
       else if (e.key === 'F9') { set.bodies = nextBodies(set.bodies); saveSet(); e.preventDefault(); }
     });
   }
@@ -1506,7 +1508,7 @@ const V3D = (function () {
     if (view === 'tv') {
       const by2 = state.phase === 'pre' ? FW * CAM_TV.AIM_Y : Math.max(6, Math.min(FW - 6, state.ball.y)), ayT = FW * CAM_TV.AIM_Y + (by2 - FW * CAM_TV.AIM_Y) * 0.6;      /* 1.5: it turns toward the ball across the field (plays on the far sideline sat at the top, under the text) */
       if (camS.tay === undefined || state !== lastState) { camS.tay = ayT; camS.tayv = 0; } { const ra = smoothDamp(camS.tay, ayT, camS.tayv || 0, 0.7, dt); camS.tay = ra[0]; camS.tayv = ra[1]; }
-      camera.position.copy(V(camS.tx, FW + CAM_TV.SIDE, CAM_TV.HEIGHT)); camera.lookAt(V(camS.tx, camS.tay, 0)); { const fT = state.phase === 'live' ? CAM_TV.VFOV_LIVE : state.phase === 'dead' ? (CAM_TV.VFOV_LIVE + CAM_TV.VFOV_PRE) / 2 : CAM_TV.VFOV_PRE; if (camS.tvF === undefined) { camS.tvF = fT; camS.tvFv = 0; } const rf = smoothDamp(camS.tvF, fT, camS.tvFv, 0.9, dt); camS.tvF = rf[0]; camS.tvFv = rf[1]; camera.fov = camS.tvF; }
+      const flp = !!set.flip; camera.position.copy(V(camS.tx, flp ? -CAM_TV.SIDE : FW + CAM_TV.SIDE, CAM_TV.HEIGHT)); camera.lookAt(V(camS.tx, flp ? FW - camS.tay : camS.tay, 0));      /* 1.20 (owner: "for side view, give option to flip the field"): FLIP puts the camera on the other sideline, so the offense goes right to left */ { const fT = state.phase === 'live' ? CAM_TV.VFOV_LIVE : state.phase === 'dead' ? (CAM_TV.VFOV_LIVE + CAM_TV.VFOV_PRE) / 2 : CAM_TV.VFOV_PRE; if (camS.tvF === undefined) { camS.tvF = fT; camS.tvFv = 0; } const rf = smoothDamp(camS.tvF, fT, camS.tvFv, 0.9, dt); camS.tvF = rf[0]; camS.tvFv = rf[1]; camera.fov = camS.tvF; }
       aim = V(camS.tx, FW / 2, 0);
     } else {
       const hT = CAM3D.HEIGHT + (state.run && state.phase !== 'pre' && state.ball.state !== 'held' ? CAM3D.RUN_UP : 0); if (camS.h === undefined || state !== lastState) { camS.h = CAM3D.HEIGHT; camS.hv = 0; } { const rh = smoothDamp(camS.h, hT, camS.hv || 0, 1.0, dt); camS.h = rh[0]; camS.hv = rh[1]; }      /* 1.4: a spring here too (the rise at the handoff was a jolt) */      /* 1.3: rises on a run, to see the runner over his own line */
@@ -1515,7 +1517,7 @@ const V3D = (function () {
       let sdT = 0; if (state.run && state.phase !== 'pre' && state.ball.state === 'carried') { const c3 = state.players.find(function (q) { return q.id === state.ball.carrier; }); if (c3) sdT = (c3.y < FW / 2 ? 1 : -1) * CAM3D.RUN_SIDE; }      /* 1.5: on a run the camera steps a few yards to the open side, so the runner isn't hidden behind his own line at contact */
       if (camS.sd === undefined || state !== lastState) { camS.sd = 0; camS.sdv = 0; } { const rs2 = smoothDamp(camS.sd, sdT, camS.sdv || 0, 0.8, dt); camS.sd = rs2[0]; camS.sdv = rs2[1]; }
       camera.position.copy(V(camS.px, camS.py + camS.sd, camS.h));
-      camera.lookAt(V(camS.px + CAM3D.BACK + CAM3D.LOOK_AHEAD, camS.py, camS.lz));
+      camera.lookAt(V(camS.px + CAM3D.BACK + (PHONE ? CAM3D.LOOK_AHEAD_PHONE : CAM3D.LOOK_AHEAD), camS.py, camS.lz));      /* 1.19: on the phone it looks closer, so the QB sits higher, with room under him to pull back for a PULL pass */
       camera.fov = 2 * Math.atan(Math.tan(CAM3D.HFOV * Math.PI / 360) / aspect) * 180 / Math.PI;
       if (PHONE) camera.fov = Math.max(camera.fov, 0.9 * 2 * Math.atan(Math.tan(CAM3D.HFOV * Math.PI / 360) / (16 / 9)) * 180 / Math.PI);      /* 1.16: a wide phone keeps most of the 16:9 view's height (else the field beyond is cut off) */
       aim = V(camS.px + CAM3D.BACK + 12, camS.py, 0);
@@ -2167,7 +2169,13 @@ const V3D = (function () {
       project: function (x, y, z) { const p = scr(x, y, z || 0, hudW, hudH), a = scr(x + 1, y, z || 0, hudW, hudH), b = scr(x, y + 1, z || 0, hudW, hudH); p.s = Math.max(Math.hypot(a.x - p.x, a.y - p.y), Math.hypot(b.x - p.x, b.y - p.y)); return p; } };
     Object.defineProperty(lab, 'drawCam', { configurable: true, get: function () { return R && !failed && view !== 'free' && !(window.RP3D && RP3D.state.on) ? ad : inner; }, set: function (v) { inner = v; } });
   }
-  let phoneA = null, phoneS = null;
+  let wrapEl = null;
+  function phoneFit() {      /* 1.19 (owner's screenshot 23:50: the strip drawn too big and the bottom buttons cut off in the installed app): the page box is sized to the window the lab draws to
+                                (innerWidth x innerHeight, in px, every frame), not 100dvh, which in the full-screen app can be taller than the window when the status bar shows */
+    if (!wrapEl) wrapEl = document.getElementById('wrap'); if (!wrapEl) return; const w = window.innerWidth + 'px', h = window.innerHeight + 'px';
+    if (wrapEl.style.width !== w) wrapEl.style.width = w; if (wrapEl.style.height !== h) wrapEl.style.height = h;
+  }
+  let phoneA = null, phoneS = null, phoneF = null;
   function phoneLink(state) {      /* 1.16: the 2D | 3D switch in the top strip. 1.18: the lab (v1.18) draws its own '3D' button there; on this page a 2D link sits right over it,
                                       with the same options (side, view, pass style), and the SOUND / MUTED button (1.17, owner: "give a way to mute") just left of it */
     const S = window.__lab && __lab.settings && __lab.settings(); if (!S) return;
@@ -2183,8 +2191,12 @@ const V3D = (function () {
         lbl(); document.body.appendChild(phoneS);
       }
     }
+    if (!phoneF) { phoneF = document.createElement('a'); phoneF.href = '#'; phoneF.style.cssText = phoneA.style.cssText; phoneF.style.width = '50px';
+      phoneF.addEventListener('click', function (e) { e.preventDefault(); set.flip = !set.flip; saveSet(); phoneF.style.color = set.flip ? '#ffd400' : '#fff'; });
+      phoneF.textContent = 'FLIP'; phoneF.style.color = set.flip ? '#ffd400' : '#fff'; document.body.appendChild(phoneF); }      /* 1.20: FLIP the SIDE view (shown in SIDE only), remembered */
     const W2 = window.innerWidth, pre = state.phase === 'pre', def = S.youPlay === 'DEFENSE', mx = pre && !def ? W2 - 2 * 64 - 16 - 104 : W2 - 2 * 64 - 10, x3 = mx - 6 - 44;      /* where lab.js (v1.18 PH) puts its 3D button */
     phoneA.style.left = x3 + 'px'; if (phoneS) phoneS.style.left = (x3 - 6 - 60) + 'px';
+    phoneF.style.display = S.camView === 'side' ? 'block' : 'none'; phoneF.style.left = (x3 - 6 - (phoneS ? 66 : 0) - 50) + 'px';
   }
 
   /* ---------------- the replacement for drawWorld ---------------- */
@@ -2196,7 +2208,7 @@ const V3D = (function () {
     fps.n++; if (now - fps.t0 >= 500) { fps.val = Math.round(fps.n * 1000 / (now - fps.t0)); fps.n = 0; fps.t0 = now; }
     if (lastNowP && now - lastNowP > PERF_LOG.MS && !document.hidden) { PERF_LOG.list.push({ at: new Date().toISOString().slice(11, 19), ms: Math.round(now - lastNowP), ph: state.phase, t: +(state.t || 0).toFixed(2), calls: R ? R.info.render.calls : 0, bodies: Object.keys(bodies).length, replay: !!(window.RP3D && RP3D.state.on) }); if (PERF_LOG.list.length > PERF_LOG.N) PERF_LOG.list.shift(); }
     lastNowP = now;      /* 1.9 (owner: frame rate into the 40s): the slow frames (over PERF_LOG.MS ms) are kept, and a replay mark (M) saves them with the film */
-    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) phoneLink(state);
+    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) { phoneLink(state); phoneFit(); }
     /* L3D 0.2: two 3D views. The lab's own view setting picks them, so its stick directions follow: SIDE = the TV sideline view, BEHIND = behind the QB.
        RB / V steps through the lab's list (SIDE, BEHIND, ISO, FREE); ISO and FREE have no 3D view, so they jump on to the other 3D view. The page opens BEHIND. */
     if (S) {
