@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pixel Pigskin PC LAB - 3D</title>
+<!-- L3D (bulletin #233): the PC lab's Training Room drawn in real 3D (Three.js) from behind the QB. A test page, opened by double-click.
+     It loads the lab's OWN src files in the order build.js joins them into index.html, so it always plays the newest lab.
+     The only change: src\view3d.js replaces the world drawing (drawWorld) with the 3D view. Sim, ratings, timings, controller and throw schemes are the lab's.
+     New files only: lab3d.html, src\view3d.js, src\vendor\three.js (Three.js r187 bundled as one classic script). index.html is untouched. -->
+<style>
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+#wrap{position:relative;width:min(100vw,177.7vh);aspect-ratio:16/9;max-width:100vw;max-height:100vh}
+#wrap canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#gl{background:#0e1424}
+#cv{background:transparent}
+</style></head><body>
+<script>if (/[?&]phone=1/.test(location.search)) document.write('<style>body{display:block;overscroll-behavior:none}#wrap{width:100vw;height:100vh;aspect-ratio:auto;max-width:none;max-height:none}#gl{top:34px;height:calc(100% - 34px)}#credit{right:auto!important;left:4px;font-size:8px!important}</style>');   /* L3D 1.16: the phone page fills the screen; the 3D view sits under the lab's 34 px top strip */</script>
+<div id="wrap"><canvas id="gl"></canvas><canvas id="cv" width="960" height="540"></canvas></div>
+<script>const L3D_VERSION = '1.16'; var module = { exports: {} };   /* brain.js ends with module.exports = ...; in index.html build.js wraps it, here it just needs this to exist */</script>
+<script src="3d/three.js"></script>
+<!-- the lab, in build.js order -->
+<script src="3d/rng.js"></script>
+<script src="3d/config.js"></script>
+<script src="3d/data.js"></script>
+<script src="3d/phone_plays.js"></script>
+<script src="3d/phone_defs.js"></script>
+<script src="3d/plays.js"></script>
+<script src="3d/sim.js"></script>
+<script src="3d/game.js"></script>
+<script src="3d/league.js"></script>
+<script src="3d/brain.js"></script>
+<script src="3d/brain-adapter.js"></script>
+<script src="3d/snapgate3d.js"></script>   <!-- L3D 1.6: a snap press while the players walk in lines them up instead of snapping -->
+<script src="3d/input.js"></script>
+<script src="3d/camera.js"></script>
+<script src="3d/render.js"></script>
+<script>const PC_EMBED = [];   /* index.html has the league file built in; a file:// page cannot read data\league-p8.json, so the 3D page starts with the two lab teams (the Training Room uses them anyway) */</script>
+<!-- the 3D view: replaces drawWorld -->
+<script src="3d/anim3d.js"></script>   <!-- the X Bot skeleton and the football clips, baked (no Mixamo files) -->
+<script src="3d/player3d.js"></script>   <!-- L3D 0.8: the football player model (base64), "American Football Player" by Hikky, CC-BY 4.0 -->
+<script src="3d/mocap3d.js"></script>   <!-- L3D 1.7: real motion capture (CMU) for getting up off the ground -->
+<script src="3d/view3d.js"></script>
+<script src="3d/replay3d.js"></script>   <!-- L3D 0.98: the 3D replay viewer for saved plays (film\*.json): O to open, or drag a film onto the page -->
+<script src="3d/sound3d-data.js"></script>   <!-- L3D 1.5: the phone app's 13 recorded sounds (CC0), copied -->
+<script src="3d/sound3d.js"></script>   <!-- L3D 1.5: sound (F4: 100 / 60 / 30 / OFF) -->
+<script src="3d/lab.js"></script>
+<script>V3D.post();</script>
+<div id="credit" style="position:fixed;right:6px;bottom:2px;font:10px monospace;color:#9ab;opacity:.75;pointer-events:none;white-space:nowrap">Player: "American Football Player" by Hikky (Blend Swap) CC-BY 4.0 · mocap: CMU (mocap.cs.cmu.edu) · Mixamo · three.js · CC0 sounds</div>
+</body></html>
