@@ -209,7 +209,7 @@
     if (VIEWS.indexOf(s.camView) < 0) s.camView = 'side';      /* v0.16: an unknown view reads as the side view */
     s.isoAngle = Math.max(25, Math.min(45, s.isoAngle)); if (s.isoCorner !== 'right') s.isoCorner = 'left'; if (s.isoAim !== 'FIELD') s.isoAim = 'SCREEN'; if (!(s.isoZoom > 0.3 && s.isoZoom < 4)) s.isoZoom = 1;
     if (!(s.freeFov >= 30 && s.freeFov <= 100)) s.freeFov = 60; if (!s.freeCam || typeof s.freeCam !== 'object') s.freeCam = DEFAULT_SETTINGS.freeCam;
-    if (PC_AI.MODES.indexOf(s.aiOff) < 0) s.aiOff = 'OFF'; if (PC_AI.SKILLS.indexOf(s.aiSkill) < 0) s.aiSkill = DEFAULT_SETTINGS.aiSkill; if (s.aiStyle !== 'SCRAMBLER' && s.aiStyle !== 'TYPE') s.aiStyle = 'POCKET'; if (['AUTO', 'POCKET', 'HYBRID', 'SCRAMBLER', 'DUAL'].indexOf(s.qbType) < 0) s.qbType = 'AUTO'; if (PC_AI.RUNPLAYS.indexOf(s.aiRunPlay) < 0) s.aiRunPlay = DEFAULT_SETTINGS.aiRunPlay; if (PC_AI.SPEEDS.indexOf(s.aiSpeed) < 0) s.aiSpeed = 1; if (!(s.aiSeed >= 0 && s.aiSeed <= 1e9)) s.aiSeed = 1; s.aiSeed = Math.floor(s.aiSeed);      /* v0.19 */
+    if (PC_AI.MODES.indexOf(s.aiOff) < 0) s.aiOff = 'OFF'; if (PC_AI.SKILLS.indexOf(s.aiSkill) < 0) s.aiSkill = DEFAULT_SETTINGS.aiSkill; if (s.aiStyle !== 'SCRAMBLER' && s.aiStyle !== 'TYPE') s.aiStyle = 'POCKET'; if (['BALANCED', 'PASS', 'AIR'].indexOf(s.aiOffStyle) < 0) s.aiOffStyle = 'PASS'; if (['BALANCED', 'AGGRESSIVE', 'SOFT'].indexOf(s.cpuDefStyle) < 0) s.cpuDefStyle = 'BALANCED'; if (['OFF', 'ACROSS', 'SHORT', 'JET', 'ORBIT', 'STACK', 'MIX', 'AUTO'].indexOf(s.motion) < 0) s.motion = 'OFF'; if (['LEFT', 'MIDDLE', 'RIGHT', 'RANDOM'].indexOf(s.hash) < 0) s.hash = 'MIDDLE'; if (['AUTO', 'POCKET', 'HYBRID', 'SCRAMBLER', 'DUAL'].indexOf(s.qbType) < 0) s.qbType = 'AUTO'; if (PC_AI.RUNPLAYS.indexOf(s.aiRunPlay) < 0) s.aiRunPlay = DEFAULT_SETTINGS.aiRunPlay; if (PC_AI.SPEEDS.indexOf(s.aiSpeed) < 0) s.aiSpeed = 1; if (!(s.aiSeed >= 0 && s.aiSeed <= 1e9)) s.aiSeed = 1; s.aiSeed = Math.floor(s.aiSeed);      /* v0.19 */
     if (REALISM.indexOf(s.realism) < 0) s.realism = 'SIM'; if (s.startIn !== 'GAME') s.startIn = 'PLAYS'; if (s.youPlay !== 'DEFENSE') s.youPlay = 'OFFENSE'; if (!PHONE_SIZES[s.phoneTest]) s.phoneTest = 'OFF'; if (s.touch !== 'ON') s.touch = 'OFF';
     if (new URLSearchParams(location.search).get('phone') === '1') { const u = new URLSearchParams(location.search); s.touch = 'ON'; s.realism = 'SIM'; s.startIn = 'PLAYS'; s.liveDefense = 'ADVANCED'; s.debug = false; s.phoneTest = 'OFF'; if (u.get('view') === 'behind' || u.get('view') === 'side') s.camView = u.get('view'); else if (s.camView !== 'behind') s.camView = 'side'; if (u.get('side') === 'D') s.youPlay = 'DEFENSE'; else if (u.get('side') === 'O') s.youPlay = 'OFFENSE'; const ps = (u.get('pass') || '').toUpperCase(); if (PASS_STYLES.indexOf(ps) >= 0) s.passStyle = ps; }      /* v1.14: ?phone=1 presets */ if (PASS_STYLES.indexOf(s.passStyle) < 0) s.passStyle = 'TAGS'; if (!(s.snapZoom >= 1 && s.snapZoom <= 2)) s.snapZoom = 1.25; if (s.lobBy !== 'HOLD') s.lobBy = 'RT'; if (typeof s.holdPower !== 'boolean') s.holdPower = true; if (typeof s.qbEyes !== 'boolean') s.qbEyes = true; if (!s.mig37) { s.mig37 = true; s.hybridMax = 2.5; s.liveDefense = 'FULL'; }      /* v0.37 (once): a smaller throw adjustment (owner) and the real coverages (FULL) */      /* v0.28 */
     if (s.liveDefense !== 'FULL' && s.liveDefense !== 'ADVANCED') s.liveDefense = 'BASIC';      /* v0.15: an old save has no such key (BASIC); anything else is read as BASIC */
@@ -263,11 +263,28 @@
   if (lab.liveSel && !(settings.liveDefense === 'ADVANCED' || LIVE_IDS.indexOf(lab.liveSel) >= 0)) settings.liveDefense = 'ADVANCED'; else if (lab.liveSel && settings.liveDefense === 'BASIC') settings.liveDefense = 'FULL';      /* v0.27: ?live= with an ADVANCED id turns ADVANCED on */
   function isFull() { return settings.liveDefense === 'FULL' || settings.liveDefense === 'ADVANCED'; }
   function liveList() { return settings.liveDefense === 'ADVANCED' ? LIVE_ADV_IDS : LIVE_IDS; }
-  function liveNow() { return isFull() ? pickLive(seed, lab.playNo, settings.diff - 5, lab.liveSel, undefined, settings.liveDefense) : undefined; }
+  lab.dcm = dcNew(); lab.dcHot = null;      /* v1.21: practice has a coordinator memory too (pass concepts only) */
+  function labHash(run) { const h = labHash0(); if (run && h.bd < 0) h.flip = true; return h; }      /* v1.45: from the left (top) hash a run goes the other way, to the wide side */
+  function labHash0() {      /* v1.44 (SIM, BODY.HASH): the Training Room's ball spot: LEFT / MIDDLE / RIGHT hash, or RANDOM (its own stream: seed + play number). LEFT is the top of the screen (the offense's left going right) */
+    const HS = activeCfg().BODY && activeCfg().BODY.HASH, h = settings.hash; if (!HS || !h || h === 'MIDDLE') return {};
+    if (h === 'LEFT') return { bd: -HS.BD }; if (h === 'RIGHT') return { bd: HS.BD };
+    const u = mulberry32((seed ^ Math.imul(lab.playNo + 1, 0x2545F491) ^ 0x4A53) >>> 0)(); return u < 1 / 3 ? { bd: -HS.BD } : u < 2 / 3 ? {} : { bd: HS.BD };
+  }
+  function labMotion() {      /* v1.35: the MOTION setting on a drill play (MIX draws from its own stream: seed + play number) */
+    const m = settings.motion; if (!m || m === 'OFF' || m === 'AUTO') return {};
+    let k = m; if (k === 'MIX') { const u = mulberry32((seed ^ Math.imul(lab.playNo + 1, 0x2545F491) ^ 0x4D07) >>> 0)(); k = u < 0.5 ? null : u < 0.65 ? 'ACROSS' : u < 0.75 ? 'SHORT' : u < 0.85 ? 'JET' : u < 0.92 ? 'ORBIT' : 'STACK'; }
+    return k ? { motion: { kind: k, r: 2 } } : {};
+  }
+  function liveNow() {
+    if (!isFull()) return undefined; let force = lab.liveSel; lab.dcHot = null;
+    const H = activeCfg().BODY && activeCfg().BODY.DC && activeCfg().BODY.DC.HOT_PASS;
+    if (!force && H && H.ON && !defMode()) { const g2 = mulberry32((seed ^ Math.imul(lab.playNo + 1, 0x3C6EF372) ^ 0x9E37) >>> 0), pool = (settings.liveDefense === 'ADVANCED' ? LIVE_ADV : LIVE_SCHEMES).filter(function (s) { return !s.sy && LIVE_FAM[s.id] !== 'V'; }), cx = dcPassCounter(lab.dcm, H, pool, g2()); if (cx) { force = cx.id; lab.dcHot = cx; } }      /* v1.21 (SIM, DC.HOT_PASS): a pass concept that keeps hurting the RANDOM defense makes it call what has stopped it */
+    return pickLive(seed, lab.playNo, settings.diff - 5, force, undefined, settings.liveDefense);
+  }
   function defLabel() { return isFull() && lab.mode !== 'game' ? (lab.liveSel ? LIVE_BY_ID[lab.liveSel].name : 'RANDOM DEFENSE') : DEFENSE_NAMES[lab.di]; }
   function liveLine(res) { const p = res && res.play; if (!p || !p.scheme) return ''; return 'DEFENSE ' + LIVE_BY_ID[p.scheme].name + (p.look ? ' (SHOWED ' + LIVE_SHELLS[p.look].name + ')' : '') + '  ' + p.rush + ' RUSH'; }
   lab.lastRun = 'inside';       /* v0.14: the RUN button (X / x) runs the last run play you called from the sheet, INSIDE RUN until you have called one */
-  function setCall(i) { lab.ci = (i + CALLS.length) % CALLS.length; if (RUN_NAMES[CALLS[lab.ci]]) lab.lastRun = CALLS[lab.ci]; if (lab.mode === 'game' && lab.game) lab.game.act({ t: 'CALL', play: CALLS[lab.ci] }); if (lab.stage === 'play' || lab.stage === 'choice') newPlay(); }
+  function setCall(i) { lab.ci = (i + CALLS.length) % CALLS.length; if (RUN_NAMES[CALLS[lab.ci]]) lab.lastRun = CALLS[lab.ci]; if (lab.mode === 'game' && lab.game) lab.game.act({ t: !RUN_NAMES[CALLS[lab.ci]] && CALLS[lab.ci] !== 'RANDOM' && activeCfg().BODY && activeCfg().BODY.AUD && activeCfg().BODY.AUD.ON ? 'AUDIBLE' : 'CALL', play: CALLS[lab.ci] });      /* v1.39 (SIM): a pass call keeps the defense already lined up (an audible); a run is a new call */ if (lab.stage === 'play' || lab.stage === 'choice') newPlay(); }
   (function () { const p = playOf(q.get('call')), rid = runPlayOf(q.get('call')); if (p) lab.ci = CALLS.indexOf(p.id); else if (rid) { lab.ci = CALLS.indexOf(rid); lab.lastRun = rid; } })();      /* ?call=SMASH starts with that play called (the old browser tests use it) */
   lab.call = callNow; lab.drawn = drawnId; lab.calls = CALLS;      /* hooks for the tests */
   const SHEET_TABS = ['RANDOM', 'ALL', 'QUICK', 'MIDDLE', 'DEEP', 'SIDELINE', 'SCREEN', 'MAX', 'RUN'], SH_COLS = 7, SH_ROWS = 4;      /* v0.26: the phone's 64 plays do not fit on one page: 4 rows show, sh.top is the first row, the cursor drags it along */
@@ -431,10 +448,10 @@
   function aiOn() { return lab.mode === 'game' && !!lab.game && settings.aiOff !== 'OFF'; }
   function aiHas() { return aiOn() && lab.aiCtl === 'ai'; }
   function aiGet() {      /* one brain per game (a new skill or seed starts a fresh brain) */
-    const key = settings.aiSkill + '|' + settings.aiSeed + '|' + settings.aiBrake + '|' + settings.aiRunPlay + '|' + settings.aiStyle;
+    const key = settings.aiSkill + '|' + settings.aiSeed + '|' + settings.aiBrake + '|' + settings.aiRunPlay + '|' + settings.aiStyle + '|' + settings.aiOffStyle;
     if (!lab.ai || lab.aiGame !== lab.game || lab.aiKey !== key) {
       lab.aiGame = lab.game; lab.aiKey = key;
-      lab.ai = createBrainPlayer({ host: { game: lab.game, sim: function () { return lab.sim; }, rebuild: function () { newPlay(); return lab.sim; } }, skill: settings.aiSkill, seed: settings.aiSeed, brake: !!settings.aiBrake, runPlay: settings.aiRunPlay, qbStyle: settings.aiStyle });      /* v0.20: the field and the run hole are always sent (adapter defaults); v0.21: field.oob too, and the brake is a setting, now ON by default */
+      lab.ai = createBrainPlayer({ host: { game: lab.game, sim: function () { return lab.sim; }, rebuild: function () { newPlay(); return lab.sim; } }, skill: settings.aiSkill, seed: settings.aiSeed, brake: !!settings.aiBrake, runPlay: settings.aiRunPlay, qbStyle: settings.aiStyle, callStyle: settings.aiOffStyle });      /* v0.20: the field and the run hole are always sent (adapter defaults); v0.21: field.oob too, and the brake is a setting, now ON by default */
     }
     return lab.ai;
   }
@@ -476,7 +493,7 @@
       const rd = lab.ai.brain.lastRead(), tr = lab.ai.lastTruth, y0 = H - (settings.debug ? 64 : 4) - 52;
       ctx.fillStyle = 'rgba(8,12,24,.85)'; ctx.fillRect(0, y0, 620, 50); ctx.font = '12px monospace'; ctx.textAlign = 'left';
       ctx.fillStyle = '#7fd0ff'; ctx.fillText('THE BRAIN SAW:   ' + (rd ? 'RUSH ' + rd.rush + '   MAN ' + (rd.man === undefined ? '-' : rd.man ? 'YES' : 'NO') + '   COVER ' + (rd.cov === undefined ? '-' : rd.cov) + '   MIRROR ' + (rd.mir === undefined ? '-' : rd.mir) + '   ROTATION ' + (rd.rot === undefined ? '-' : rd.rot) : '(NOTHING YET)'), 8, y0 + 14);
-      ctx.fillStyle = '#ffb020'; ctx.fillText('THE TRUTH:       ' + (tr ? (tr.scheme && LIVE_BY_ID[tr.scheme] ? LIVE_BY_ID[tr.scheme].name + (tr.look ? ' (SHOWED ' + LIVE_SHELLS[tr.look].name + ')' : '') : String(tr.defense)) + '   RUSH ' + tr.rush + '   MAN ' + tr.man + '   ZONE ' + tr.zone : '(NOTHING YET)'), 8, y0 + 32);
+      ctx.fillStyle = '#ffb020'; ctx.fillText('THE TRUTH:       ' + (tr ? (tr.scheme && LIVE_BY_ID[tr.scheme] ? LIVE_BY_ID[tr.scheme].name + (tr.tech === 'press' ? ' PRESS' : tr.tech === 'off' ? ' OFF' : '') + (tr.look ? ' (SHOWED ' + LIVE_SHELLS[tr.look].name + ')' : '') : String(tr.defense)) + '   RUSH ' + tr.rush + '   MAN ' + tr.man + '   ZONE ' + tr.zone : '(NOTHING YET)'), 8, y0 + 32);
     }
   }
 
@@ -485,7 +502,7 @@
     else if (defMode()) { defPlay(); return; }
     else {
       lab.sim = createSim({ teams: teams, rng: mulberry32(seed + lab.playNo), config: syncRealism() });
-      const d0 = drawnId(), rid0 = runPlayOf(d0); lab.sim.setup(rid0 ? { concept: 'SMASH', run: true, runPlay: rid0, defense: DEFENSE_NAMES[lab.di], diffK: settings.diff - 5 } : { concept: d0, defense: DEFENSE_NAMES[lab.di], live: liveNow() }); lab.fdX = null;
+      const d0 = drawnId(), rid0 = runPlayOf(d0); lab.sim.setup(rid0 ? Object.assign({ concept: 'SMASH', run: true, runPlay: rid0, defense: DEFENSE_NAMES[lab.di], diffK: settings.diff - 5 }, labHash(true)) : Object.assign({ concept: d0, defense: DEFENSE_NAMES[lab.di], live: liveNow() }, labMotion(), labHash())); lab.fdX = null;
     }
     lab.pending = []; lab.acc = 0; lab.lastThrow = null; lab.stage = 'play'; input.resetSchemes();
     const I = lab.sim.info; lab.world = { los: lab.sim.state.los, qb: I.qb, lead: I.lead, clamp: I.clamp, ring: I.ring, flight: I.flight };  /* read-only view of the play for the input schemes */
@@ -503,7 +520,7 @@
       sh.step(CFG.DT, [{ t: 'SNAP' }]); sh.step(CFG.DT, []); lab.dShadow = sh.state;
     }
     lab.sim = createSim({ teams: teams, rng: mulberry32(seed + lab.playNo), config: syncRealism() });
-    lab.sim.setup(rid ? { concept: 'SMASH', run: true, runPlay: rid, defense: DEFENSE_NAMES[lab.di], live: liveNow(), diffK: settings.diff - 5 } : Object.assign({ concept: id && id !== 'RANDOM' ? id : randomPlayId(seed, lab.playNo, false), defense: DEFENSE_NAMES[lab.di], live: liveNow() }, lab.dSpy ? { spy: 'ALWAYS' } : {}));      /* v1.04: P (pad B) = a QB spy */
+    lab.sim.setup(rid ? Object.assign({ concept: 'SMASH', run: true, runPlay: rid, defense: DEFENSE_NAMES[lab.di], live: liveNow(), diffK: settings.diff - 5 }, labHash(true)) : Object.assign({ concept: id && id !== 'RANDOM' ? id : randomPlayId(seed, lab.playNo, false), defense: DEFENSE_NAMES[lab.di], live: liveNow() }, lab.dSpy ? { spy: 'ALWAYS' } : {}));      /* v1.04: P (pad B) = a QB spy */
     return lab.sim;
   }
   function defPlay() {
@@ -573,7 +590,7 @@
   function startRun() {
     if (lab.stage !== 'play' || lab.sim.state.phase !== 'pre') return;
     if (lab.mode === 'game' && lab.game) lab.sim = lab.game.newSim(undefined, lab.lastRun);
-    else { lab.sim = createSim({ teams: teams, rng: mulberry32(seed + lab.playNo), config: syncRealism() }); lab.sim.setup({ concept: 'SMASH', defense: DEFENSE_NAMES[lab.di], run: true, runPlay: lab.lastRun, diffK: settings.diff - 5 }); }
+    else { lab.sim = createSim({ teams: teams, rng: mulberry32(seed + lab.playNo), config: syncRealism() }); lab.sim.setup(Object.assign({ concept: 'SMASH', defense: DEFENSE_NAMES[lab.di], run: true, runPlay: lab.lastRun, diffK: settings.diff - 5 }, labHash(true))); }
     lab.pending = [{ t: 'SNAP' }]; lab.acc = 0; lab.lastThrow = null; input.resetSchemes();
     const I = lab.sim.info; lab.world = { los: lab.sim.state.los, qb: I.qb, lead: I.lead, clamp: I.clamp, ring: I.ring, flight: I.flight };
     camNow().snapTo(lab.sim.state);
@@ -590,6 +607,9 @@
     { k: 'scheme', pg: 'CONTROLS', s: 'THROW SCHEME', label: 'THROW SCHEME (1 2 3; LB too)', vals: [1, 2, 3] },
     { k: 'qLen', pg: 'GAME', s: 'QUARTER LENGTH', label: 'QUARTER LENGTH (s, next game)', vals: [60, 90, 150] },
     { k: 'diff', pg: 'GAME', s: 'DIFFICULTY', label: 'DIFFICULTY 1-10 (next game)', vals: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+    { k: 'hash', pg: 'GAME', s: 'HASH', label: 'HASH (SIM, v1.44): where the ball is spotted across the field in the Training Room: LEFT or RIGHT hash (3 yd off the middle, the NFL hashes), MIDDLE, or RANDOM. In games the ball starts where the last play ended (held to the hashes); new drives start in the middle', vals: ['MIDDLE', 'LEFT', 'RIGHT', 'RANDOM'] },
+    { k: 'motion', pg: 'GAME', s: 'MOTION', label: 'MOTION (SIM, v1.35): the slot receiver (WR3) goes in motion before the snap on pass plays. ACROSS = to the other side, set; SHORT = a few yards in, set; JET = across at full speed, snapped as he passes the QB (he runs to the flat); ORBIT = a loop behind the QB, snapped as he heads back out (a swing to the flat); STACK = in behind the next receiver out (nobody can jam him); MIX = about half the plays, a mix; AUTO = games only: picked by the call (orbit or jet on short passes, stack on middle ones, now and then on deep ones). Man defenses sometimes BUMP (switch instead of running across): then the tell says ZONE even though it is man. Watch who goes with him: a defender running across with him = MAN; the defense sliding over = ZONE. Drills: now; games: next game', vals: ['OFF', 'ACROSS', 'SHORT', 'JET', 'ORBIT', 'STACK', 'MIX', 'AUTO'] },
+    { k: 'cpuDefStyle', pg: 'GAME', s: 'CPU DEFENSE STYLE', label: 'CPU DEFENSE STYLE (SIM, v1.31; next game): how the CPU coordinator leans. BALANCED = whatever gives up least; AGGRESSIVE = more press and blitz; SOFT = more off coverage and two deep. Whatever the style, he mixes it up and moves off a call he has been leaning on', vals: ['BALANCED', 'AGGRESSIVE', 'SOFT'] },
     { k: 'callDefense', pg: 'GAME', s: 'CALL YOUR DEFENSE', label: 'CALL YOUR DEFENSE (next game)', vals: [true, false] },
     { k: 'liveDefense', pg: 'GAME', s: 'LIVE DEFENSE', label: 'LIVE DEFENSE (BASIC / FULL 14 / ADVANCED 41, next game)', vals: ['BASIC', 'FULL', 'ADVANCED'] },
     { k: 'runsInRandom', pg: 'GAME', s: 'RUNS IN RANDOM', label: 'RUN PLAYS IN RANDOM (next game)', vals: [false, true] },
@@ -624,6 +644,7 @@
     { k: 'aiOff', pg: 'AI', s: 'AI OFFENSE', label: 'AI OFFENSE (OFF / WATCH / ASSIST)', vals: PC_AI.MODES },
     { k: 'aiStyle', pg: 'AI', s: 'AI QB STYLE', label: 'AI QB STYLE (SIM): POCKET = gets the ball out fast; SCRAMBLER = waits for a real window, breaks the pocket, throws on the run or takes off; TYPE = plays the QB type he is (v0.70)', vals: ['POCKET', 'SCRAMBLER', 'TYPE'] },
     { k: 'qbType', pg: 'AI', s: 'QB TYPE', label: 'QB TYPE (SIM, v0.70): AUTO = from the QB (his id); POCKET slow 6.4 yd/s, best accuracy, poor on the move; HYBRID 7.0; SCRAMBLER 7.8, good on the move; DUAL 8.4, runs', vals: ['AUTO', 'POCKET', 'HYBRID', 'SCRAMBLER', 'DUAL'] },
+    { k: 'aiOffStyle', pg: 'AI', s: 'AI OFFENSE STYLE', label: 'AI OFFENSE STYLE (SIM, v1.29): how often the AI offense runs. BALANCED = about the NFL average (about 4 runs in 10), PASS = a pass-first team (about 3 in 10), AIR = an air-raid team (about 2 in 10); always more on 3rd-and-1 and near the goal line, almost never when behind late', vals: ['BALANCED', 'PASS', 'AIR'] },
     { k: 'aiSkill', pg: 'AI', s: 'AI SKILL', label: 'AI SKILL (the brain\'s preset)', vals: PC_AI.SKILLS },
     { k: 'aiSeed', pg: 'AI', s: 'AI SEED', label: 'AI SEED (the brain\'s own dice)', vals: PC_AI.SEEDS },
     { k: 'aiSpeed', pg: 'AI', s: 'AI SPEED', label: 'AI SPEED (x, only the clock; WATCH)', vals: PC_AI.SPEEDS },
@@ -751,7 +772,7 @@
   function newGame(sd) {
     const gs = sd !== undefined ? sd : (q.get('seed') !== null && !isNaN(+q.get('seed')) && !lab.usedUrlSeed ? (lab.usedUrlSeed = true, +q.get('seed') | 0) : ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0));
     const su = pickSetup(); uniOff = uniformOf(su.me); uniDef = uniformOf(su.cpu);
-    lab.mode = 'game'; lab.gseed = gs; lab.game = createGame({ seed: gs, me: su.me, cpu: su.cpu, meHome: su.meHome, shift: su.shift, ctx: su.ctx, qLen: settings.qLen, diff: settings.diff, dc: !!settings.callDefense && q.get('dc') !== '0', runsInRandom: !!settings.runsInRandom, liveDefense: isFull() ? settings.liveDefense : 'BASIC', forceLive: lab.liveSel || undefined, call: callNow(), toss: q.get('toss') === 'me' || q.get('toss') === 'cpu' ? q.get('toss') : undefined });      /* ?toss=me|cpu forces the coin toss */
+    lab.mode = 'game'; lab.gseed = gs; lab.game = createGame({ seed: gs, me: su.me, cpu: su.cpu, meHome: su.meHome, shift: su.shift, ctx: su.ctx, dcStyle: settings.cpuDefStyle, motion: settings.motion, qLen: settings.qLen, diff: settings.diff, dc: !!settings.callDefense && q.get('dc') !== '0', runsInRandom: !!settings.runsInRandom, liveDefense: isFull() ? settings.liveDefense : 'BASIC', forceLive: lab.liveSel || undefined, call: callNow(), toss: q.get('toss') === 'me' || q.get('toss') === 'cpu' ? q.get('toss') : undefined });      /* ?toss=me|cpu forces the coin toss */
     lab.ai = null; lab.aiGame = null; lab.aiCtl = 'ai'; lab.aiPlayed = false; lab.aiT = 0; lab.aiPause = 0; lab.aiNote = null; lab.aiBack = false; lab.aiSeenMode = settings.aiOff;      /* v0.19: one brain per game */
     lab.snapId = -1; lab.queue = []; lab.banner = null; lab.copyMsg = ''; lab.last = null; after();      /* the coin toss message comes first as a banner */
   }
@@ -971,7 +992,8 @@
      the target was at the throw and at the catch (OPEN 3+ yd, A STEP 1.5-3, COVERED under 1.5), who broke it up (his man, safety help, a zone defender).
      Sack: when, who, a blitz or a lineman, the blocker he beat or unblocked, how many rushed. Run: where he hit it against the called hole, the first man
      to touch him (unblocked, shed his block, a blitzer) and how far downfield. */
-  function playNote() {
+  function playNote() { const n0 = playNote0(); return lab.dcHot && n0 !== null && n0 !== undefined ? n0 + '  ·  THEY HAD SEEN ' + String(lab.dcHot.hot).toUpperCase() + ' TOO OFTEN: ' + (LIVE_BY_ID[lab.dcHot.id] ? LIVE_BY_ID[lab.dcHot.id].name : lab.dcHot.id) : lab.dcHot ? 'THEY HAD SEEN ' + String(lab.dcHot.hot).toUpperCase() + ' TOO OFTEN: ' + (LIVE_BY_ID[lab.dcHot.id] ? LIVE_BY_ID[lab.dcHot.id].name : lab.dcHot.id) : n0; }      /* v1.21 */
+  function playNote0() {
     if (!lab.sim) return null;
     let i = lab.events.length - 1; while (i > 0 && lab.events[i].type !== 'SNAP') i--;
     const ev = lab.events.slice(i), st = lab.sim.state, nm = function (id) { return whyName(st, id); }, has = function (t) { return ev.some(function (e) { return e.type === t; }); }, one = function (t) { return ev.filter(function (e) { return e.type === t; })[0]; };
@@ -1104,7 +1126,8 @@
             while (lab.acc >= CFG.DT && lab.sim.state.phase === 'live' && n++ < lim) { const acts = lab.dP && defMode() ? lab.dP.step().concat(lab.pending.filter(function (a) { return a.t === 'DMOVE' || a.t === 'DSWITCH'; })) : aiHas() && lab.aiPlayed ? lab.ai.step() : lab.pending; lab.sim.step(CFG.DT, acts); lab.pending = []; lab.acc -= CFG.DT; absorbEvents(); }
           }
           if (lab.sim.state.phase === 'dead') {
-            lab.stage = 'result'; lab.resultT = 1.5; lab.resBanT = 0; lab.last = lab.sim.result(); lab.filmSim = lab.sim;      /* v0.62: SAVE PLAY saves this one until the next snap */
+            lab.stage = 'result'; lab.resultT = 1.5; lab.resBanT = 0; lab.last = lab.sim.result(); lab.filmSim = lab.sim;
+            if (!game && !defMode() && isFull() && lab.last && lab.last.play && lab.sim.state.live && !lab.sim.state.run) { const o = lab.last.play.outcome; if (o !== 'RUSH' && o !== 'FUMBLE') dcPassLog(lab.dcm, lab.sim.state.concept, lab.sim.state.live.scheme, o === 'INTERCEPTED' ? -15 : (lab.last.play.yds || 0)); }      /* v1.21 */      /* v0.62: SAVE PLAY saves this one until the next snap */
             lab.lastQm = (lab.dP && lab.dP.qm) || (lab.aiPlayed && lab.ai && lab.ai.qm) || null;      /* v1.06: the AI QB's last play, for the play note */
             if (game && lab.aiPlayed && lab.ai) { lab.ai.endPlay(lab.sim); } lab.aiPlayed = false; if (lab.dP) { lab.dP.endPlay(lab.sim); lab.dP = null; }
             if (game) { lab.game.endPlay(lab.sim); lab.queue = lab.game.takeMsgs(); }       /* the game takes the finished play; the lab shows the result, then the game's messages, then what comes next */
@@ -1137,13 +1160,35 @@
   }
 
   function camInfo() { const c = freeCam, j = c.json(); return 'YAW ' + Math.round(j.yaw) + '  PITCH ' + Math.round(j.pitch) + '  DIST ' + Math.round(j.dist) + '  ' + c.follow + '  FOV ' + settings.freeFov; }
+  /* v1.35 MOTION, drawing only. motionPose: in the pre phase, slide the motion man and the defenders who moved from where they were (state.motion.pre)
+     to where they are at the snap, on a 2.6 s loop; returns the undo. motionTell: one line saying what the motion showed. */
+  function motionPose(st) {
+    const m = st.motion; if (!m || st.phase !== 'pre') return null;
+    if (lab.motOf !== st) { lab.motOf = st; lab.motT0 = performance.now(); }
+    const c = ((performance.now() - lab.motT0) / 1000) % 2.6, p = c < 0.4 ? 0 : c > 2.0 ? 1 : (c - 0.4) / 1.6, e = p * p * (3 - 2 * p), keep = [];
+    m.pre.forEach(function (q) { const pl = st.players.find(function (z) { return z.role === q.role && z.side === (q.role === m.role ? 'off' : 'def'); }); if (!pl) return; keep.push([pl, pl.x, pl.y]);
+      if (m.path && q.role === m.role) { const P = m.path, L = [0]; for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y)); const want = e * L[L.length - 1]; let i = 1; while (i < P.length - 1 && L[i] < want) i++; const f = (want - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]); pl.x = P[i - 1].x + (P[i].x - P[i - 1].x) * f; pl.y = P[i - 1].y + (P[i].y - P[i - 1].y) * f; return; }      /* v1.36: an ORBIT loops behind the QB */
+      pl.x = q.x + (pl.x - q.x) * e; pl.y = q.y + (pl.y - q.y) * e; });
+    return function () { keep.forEach(function (k) { k[0].x = k[1]; k[0].y = k[2]; }); };
+  }
+  function motionTell(st) {
+    const m = st.motion, nm = { ACROSS: 'ACROSS', SHORT: 'SHORT MOTION', JET: 'JET MOTION', ORBIT: 'ORBIT MOTION', STACK: 'MOTION TO A STACK' }[m.kind] || m.kind;
+    const t = 'MOTION: ' + nm + ' (' + m.role + ')   TELL: ' + (m.tell === 'MAN' ? 'MAN - ' + m.traveler + ' WENT WITH HIM' + (m.bust ? ', A STEP LATE' : '') : 'ZONE - NOBODY WENT WITH HIM, THEY SLID OVER');
+    ctx.save(); ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const w = ctx.measureText(t).width + 20;
+    ctx.fillStyle = 'rgba(8,12,24,.8)'; ctx.fillRect(W / 2 - w / 2, 84, w, 20); ctx.fillStyle = m.tell === 'MAN' ? '#ff9a6b' : '#7fe3ff'; ctx.fillText(t, W / 2, 94); ctx.restore();
+  }
   function draw(cam) {
     const st = lab.sim.state;
     const qb = startersOf(meT(), 'QB')[0];
     const ring = lab.lastThrow ? { x: lab.lastThrow.x, y: lab.lastThrow.y, r: Math.max(CFG.RING_MIN, Math.min(CFG.RING_MAX, CFG.RING_BASE + CFG.RING_ACC * qb.rt.acc)) * (lab.lastThrow.bullet ? CFG.RING_BULLET_FIX || CFG.BULLET_RING : 1) } : null;
     const sctx = { phase: st.phase, settings: settings, world: lab.world, rt: input.rt(), dt: 0 };
     if (!phoneOn()) { lab.v2s = function (x, y) { return { x: x, y: y }; }; lab.drawCam = cam; lab.viewBox = { x: 0, y: 0, w: W, h: H }; }      /* v1.11 */
+    const motRestore = motionPose(st);      /* v1.35: before the snap, the motion plays over and over (drawing only: the positions are put back right after) */
     (phoneOn() ? function (c2, cm, s2, o) { drawPhone(s2, o); } : drawWorld)(ctx, cam, st, { why: !!settings.why, qbEyes: settings.qbEyes !== false, eyes: st.phase === 'pre' ? lab.eyes0 : (st.qb ? st.qb.look : null), showRoutes: settings.routes && !(defMode() && st.phase === 'pre'), glyphs: tGlyphs(), holding: defMode() ? null : input.scheme.holding(performance.now() / 1000, sctx), aim: defMode() ? null : input.scheme.view(performance.now() / 1000, sctx), ring: ring, uniOff: uniOff, uniDef: uniDef, fdX: lab.fdX });
+    if (motRestore) motRestore();
+    if (st.motion && st.phase !== 'dead') motionTell(st);
+    if (st.hot && st.phase === 'pre' && Object.keys(st.hot).length) { const t = 'HOT: ' + Object.keys(st.hot).map(function (k) { return k + ' ' + st.hot[k]; }).join('   ') + '   (a receiver\'s number changes his route again)';
+      ctx.save(); ctx.font = 'bold 13px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const w = ctx.measureText(t).width + 20; ctx.fillStyle = 'rgba(8,12,24,.8)'; ctx.fillRect(W / 2 - w / 2, 106, w, 20); ctx.fillStyle = '#ffe066'; ctx.fillText(t, W / 2, 116); ctx.restore(); }      /* v1.39 */
     if (defMode() && st.phase !== 'dead' && !phoneOn()) drawDefYou(cam, st);      /* v1.03 (not in PHONE TEST yet) */
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     /* top bar */
@@ -1162,8 +1207,8 @@
     ctx.fillText(st.run ? (st.concept && st.concept !== 'RUN' ? st.concept + ': ' + (st.concept === 'DRAW' ? 'FAKE PASS, THEN HANDOFF TO THE RB' : 'HANDOFF TO THE RB') : 'RUN PLAY: HANDOFF TO THE RB') : 'THROW SCHEME ' + sn + ': ' + SCHEME_NAMES[sn] + (!st.run && !pad && settings.scheme !== 1 ? '   (schemes 2 and 3 need a controller - using 1)' : ''), W / 2, 52);
     ctx.fillStyle = '#eef2ff'; ctx.font = '14px monospace';
     let hint = '';
-    if (st.phase === 'pre' && game) hint = pad ? 'A = SNAP   X = RUN   B = CALL SHEET   LB = SCHEME   RB = VIEW   R STICK = START THE EYES   RT = WIDE VIEW   D-PAD L/R = PLAY' : 'SPACE = SNAP   X = RUN   C = CALL SHEET   LEFT / RIGHT = PLAY   V = VIEW   ESC = SETTINGS';
-    else if (st.phase === 'pre') hint = pad ? 'A = SNAP   X = RUN   B = CALL SHEET   LB = SCHEME   RB = VIEW   R STICK = START THE EYES   RT = WIDE VIEW   D-PAD: L/R PLAY, U/D DEFENSE' : 'SPACE = SNAP   X = RUN   C = CALL SHEET   ARROWS: PLAY / DEFENSE   V = VIEW   ESC = SETTINGS';
+    if (st.phase === 'pre' && game) hint = pad ? 'A = SNAP   X = RUN   B = CALL SHEET   LB = SCHEME   RB = VIEW   R STICK = START THE EYES   RT = WIDE VIEW   D-PAD L/R = PLAY' : 'SPACE = SNAP   X = RUN   C = CALL SHEET   LEFT / RIGHT = AUDIBLE   1-5 = HOT ROUTE   V = VIEW   ESC = SETTINGS';
+    else if (st.phase === 'pre') hint = pad ? 'A = SNAP   X = RUN   B = CALL SHEET   LB = SCHEME   RB = VIEW   R STICK = START THE EYES   RT = WIDE VIEW   D-PAD: L/R PLAY, U/D DEFENSE' : 'SPACE = SNAP   X = RUN   C = CALL SHEET   ARROWS: PLAY / DEFENSE   1-5 = HOT ROUTE   V = VIEW   ESC = SETTINGS';
     else if (st.phase === 'live' && (st.run || st.yac)) hint = pad ? stk + ' STICK = STEER (FOLLOWS THE VIEW)   A or RT = JUKE' : 'ARROW KEYS = STEER (FOLLOW THE VIEW)   SPACE or J = JUKE';
     else if (st.phase === 'live') {
       if (!pad) hint = 'ARROWS = MOVE QB   1-5 = BULLET   SHIFT+1-5 = LOB   (keyboard: scheme 1 only)';

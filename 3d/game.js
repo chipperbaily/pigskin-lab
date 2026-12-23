@@ -69,6 +69,27 @@ function dcLog(m, c, kind, rid, yds) {
   const b = m.b[dcBucket(c)]; b[1]++; if (kind === 'run') b[0]++; m.n++;
   [kind, rid ? 'run:' + rid : null].forEach(function (k) { if (!k) return; const e = m.k[k] = m.k[k] || [0, 0]; e[0]++; e[1] += yds; });
 }
+/* v1.21 (SIM, DC.HOT_PASS): the coordinator's memory of PASS CONCEPTS. Every pass play he notes the concept, the defense he had on and what it
+   gained. When one concept keeps hurting him (HOT_PASS.N+ calls, HOT_PASS.YDS+ a play) and it is a big share of what he has seen lately, he
+   calls, HOT_PASS.P of the time, the defense with the lowest expected yards against it: each scheme starts at that concept's own average
+   (untried schemes get a look) and moves toward what it actually gave up. Football, not a counter chart: he finds what works against you. */
+function dcPassLog(m, concept, scheme, yds) {
+  if (!concept) return; const P = m.p = m.p || { c: {}, v: {}, last: [] };
+  const a = P.c[concept] = P.c[concept] || [0, 0]; a[0]++; a[1] += yds;
+  if (scheme) { const k = concept + '|' + scheme, b = P.v[k] = P.v[k] || [0, 0]; b[0]++; b[1] += yds; }
+  P.last.push(concept); if (P.last.length > 8) P.last.shift();
+}
+function dcPassHot(m, H) {
+  const P = m.p; if (!P) return null; let best = null, bv = -1e9;
+  Object.keys(P.c).forEach(function (c) { const a = P.c[c], avg = a[1] / a[0], share = P.last.filter(function (x) { return x === c; }).length / Math.max(1, P.last.length);
+    if (a[0] >= H.N && avg >= H.YDS && share >= H.SHARE && avg * share > bv) { bv = avg * share; best = c; } });
+  return best;
+}
+function dcPassCounter(m, H, pool, r) {
+  const hot = dcPassHot(m, H); if (!hot || r >= H.P) return null; const P = m.p, a = P.c[hot], prior = a[1] / a[0];
+  let best = null, bs = 1e9; pool.forEach(function (s, i) { const v = P.v[hot + '|' + s.id] || [0, 0], est = (v[1] + prior * H.N0) / (v[0] + H.N0) + i * 1e-6; if (est < bs) { bs = est; best = s.id; } });
+  return best ? { id: best, hot: hot } : null;
+}
 function dcAvg(m, k, prior, n0) { const e = m.k[k] || [0, 0]; return (e[1] + prior * n0) / (e[0] + n0); }
 function dcPick(gameSeed, playNo, m, c, set, D) {
   const g = mulberry32((gameSeed ^ Math.imul(playNo + 1, 0x7FEB352D) ^ 0x2C9277B5) >>> 0);
@@ -79,14 +100,26 @@ function dcPick(gameSeed, playNo, m, c, set, D) {
   const goal = c.los >= 95, lateLead = c.late && c.lead;
   const pool = (set === 'ADVANCED' ? LIVE_ADV : LIVE_SCHEMES).filter(function (s) { return !s.sy || (c.down >= 3 && c.togo <= 2) || goal; });
   let best = null, bs = -1e9;
-  pool.forEach(function (s) {
-    const f = dcFeat(s), fam = LIVE_FAM[s.id] || s.fam;
-    let sc = D.W_RUN * tRun * (f.R - 4 - 0.6 * f.hi) + D.W_DEEP * tDeep * (f.hi - 1) + D.W_SHORT * tShort * (f.Z + 0.6 * f.M - 6) + Math.log(s.w || 1);
+  const EV = D.EV && D.EV.ON && D.EV.MAT ? D.EV : null;
+  const geAt = function (row, t) { if (t <= 0) return 1; const G = EV.GE; if (t <= G[0]) return row[1]; for (let i = 1; i < G.length; i++) if (t <= G[i]) { const u = (t - G[i - 1]) / (G[i] - G[i - 1]); return row[i] + u * (row[i + 1] - row[i]); } return row[G.length] * Math.max(0, 1 - (t - G[G.length - 1]) / 30); };
+  let qn = 0; const qk = {}; if (EV) { ['short', 'mid', 'deep'].forEach(function (k) { qk[k] = (m.k[k] || [0, 0])[0]; qn += qk[k]; }); ['short', 'mid', 'deep'].forEach(function (k) { qk[k] = (qk[k] + EV.MIX[k] * D.N0) / (qn + D.N0); }); }
+  const rk = EV ? { run: (run / D.YDS.run) * (hot > D.HOT_YDS ? D.HOT_K : 1), short: sh / D.YDS.short, mid: md / D.YDS.mid, deep: dp / D.YDS.deep } : null;      /* how much better than a normal offense this one does at each, from his book */
+  const SB = EV && EV.STYLE_BIAS ? (EV.STYLE_BIAS[c.style || EV.STYLE] || {}) : {};      /* v1.31: the coordinator's style (lab setting CPU DEFENSE STYLE): a lean, in yards, toward press, off, the blitz or two deep */
+  let bestTech = null;
+  pool.forEach(function (s) { ['', ...((EV && EV.TECH && EV.TECH[s.id]) || [])].forEach(function (tq) {
+    const f = dcFeat(s), fam = LIVE_FAM[s.id] || s.fam, key = tq ? s.id + '|' + tq : s.id;
+    let sc;
+    if (EV && EV.MAT[key]) {      /* v1.30 (DC.EV): minus what this defense is expected to give up here (v1.31: each technique, press or off, is its own row) */
+      const M = EV.MAT[key]; let v = 0;
+      [['run', pRun], ['short', (1 - pRun) * qk.short], ['mid', (1 - pRun) * qk.mid], ['deep', (1 - pRun) * qk.deep]].forEach(function (w) { const row = M[w[0]]; v += w[1] * (row[0] * rk[w[0]] + EV.FD * geAt(row, c.togo)); });
+      sc = -v + Math.log(s.w || 1) * 0.5 - (EV.REPEAT && m.cs ? EV.REPEAT * (m.cs[key] || 0) / (m.csN + EV.REPEAT_N0) : 0) + (SB[tq || 'base'] || 0) + (fam === 'P' ? (SB.blitz || 0) : 0) + (f.hi >= 2 ? (SB.twoDeep || 0) : 0);
+    } else sc = D.W_RUN * tRun * (f.R - 4 - 0.6 * f.hi) + D.W_DEEP * tDeep * (f.hi - 1) + D.W_SHORT * tShort * (f.Z + 0.6 * f.M - 6) + Math.log(s.w || 1);
     if (fam === 'V') sc += lateLead && c.togo >= 8 ? D.PREVENT : -D.PREVENT;      /* prevent: a late lead, and not on a short down */
     if (goal) sc += D.GOAL_K * (f.R - 4 - f.hi);
-    sc += D.TEMP * -Math.log(-Math.log(Math.max(1e-9, g())));      /* noise (a Gumbel draw: the higher TEMP, the less predictable) */
-    if (sc > bs) { bs = sc; best = s; }
-  });
+    sc += (EV ? EV.TEMP_Y : D.TEMP) * -Math.log(-Math.log(Math.max(1e-9, g())));      /* noise (a Gumbel draw: the higher TEMP, the less predictable) */
+    if (sc > bs) { bs = sc; best = s; bestTech = tq || null; }
+  }); });
+  if (EV && EV.REPEAT) { m.cs = m.cs || {}; m.csN = m.csN || 0; Object.keys(m.cs).forEach(function (k) { m.cs[k] *= EV.REPEAT_DECAY; }); m.csN = m.csN * EV.REPEAT_DECAY + 1; const bk = best.id + (bestTech ? '|' + bestTech : ''); m.cs[bk] = (m.cs[bk] || 0) + 1; }      /* v1.31: what he has been calling lately (each call fades by REPEAT_DECAY a snap) */
   const nk = function (k) { return (m.k[k] || [0, 0]); }, dpN = nk('deep')[0] + nk('mid')[0];
   let note = 'A MIXED LOOK';
   if (hotK && hot > D.HOT_YDS) note = "THEY'VE SEEN " + m.k[hotK][0] + ' ' + ((RUNPLAYS_ALL[hotK.slice(4)] || {}).name || hotK.slice(4).toUpperCase()) + ' (' + hot.toFixed(1) + ' A TRY)';
@@ -96,7 +129,7 @@ function dcPick(gameSeed, playNo, m, c, set, D) {
   else if (sh > D.YDS.short + 1.5 && nk('short')[0] >= 3) note = 'YOUR SHORT PASSES ARE WORKING';
   let spy = null;      /* v1.04 (SIM, DC.SPY_P): a QB spy: always once the QB's own runs have hurt them (DC.SPY_HOT: 2+ runs at that many yards a try), else now and then (SPY_P) if the QB is a runner (the sim checks his type: 'MOBILE') */
   if (D.SPY_P !== undefined) { const q = m.k.qbrun; if (q && q[0] >= 2 && q[1] / q[0] >= D.SPY_HOT) { spy = 'ALWAYS'; note = 'YOUR QB RUNS ARE HURTING THEM: A SPY'; } else if (g() < D.SPY_P) spy = 'MOBILE'; }
-  return { id: best.id, pRun: pRun, hot: hotK, note: note, name: best.name, spy: spy };      /* v1.01: note = what the coordinator was thinking, for the play note */
+  return { id: best.id, pRun: pRun, hot: hotK, note: note, name: best.name, spy: spy, tech: bestTech };      /* v1.01: note = what the coordinator was thinking, for the play note */
 }
 /* the CPU team's hidden tendency bucket (0 pass-heavy, 1 balanced, 2 run-heavy): a salted hash of its id or name, so it is stable across games and nothing is stored */
 function dcTendency(key) { let h = PC_DC.SALT >>> 0; const t = String(key); for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0; h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 0x2C1B3C6D) >>> 0; h = (h ^ (h >>> 12)) >>> 0; h = Math.imul(h, 0x85EBCA6B) >>> 0; h = (h ^ (h >>> 13)) >>> 0; return Math.floor(h / 4294967296 * 3); }
@@ -297,7 +330,7 @@ function createGame(o) {
     if (!st.halfShown && st.clock <= qLen * 2) { st.phase = 'half'; return; }
     go(owner, start);
   }
-  function go(owner, start) { st.hold = false; if (owner === 'me') { setBall(start); box.drives++; startPresnap(); } else cpuStart(start); }
+  function go(owner, start) { st.hold = false; if (st.bd) st.bd = 0;      /* v1.44: a new drive (kickoff, punt, turnover, score, half) starts in the middle */ if (owner === 'me') { setBall(start); box.drives++; startPresnap(); } else cpuStart(start); }
   /* v0.13: with CALL YOUR DEFENSE on, the pick screen comes before each CPU drive (after the half and clock checks, before the roll). The hidden drive style is rolled here from its OWN stream
      (game seed + the CPU drive number), never the game's rng, so AUTO plays exactly the game that OFF would. */
   function cpuStart(start) {
@@ -384,6 +417,7 @@ function createGame(o) {
         if (td) { qbL.ptd++; }
       }
     }
+    const Bh = activeCfg(), DCh = Bh.BODY && Bh.BODY.DC; if (st.dcLast && !runP && DCh && DCh.ON && DCh.HOT_PASS && DCh.HOT_PASS.ON) dcPassLog(st.dcm, playIdOf(st.concept), P.scheme || null, out === 'INTERCEPTED' ? -15 : xOf);      /* v1.21 */
     st.lastPlay = { outcome: out, yds: xOf, td: td, t: P.t, run: runP, play: runP ? (S.playId || 'inside') : playIdOf(st.concept), def: P.scheme || null, look: P.look || null };
     if (st.dcLast && !runP && out === 'RUSH') { const e = st.dcm.k.qbrun = st.dcm.k.qbrun || [0, 0]; e[0]++; e[1] += xOf; }      /* v1.04: the QB ran on a pass play: the coordinator remembers (DC.SPY_HOT) */
     if (st.dcLast) { const dpt = runP ? 0 : playDepthOf(playIdOf(st.concept)), kind = runP ? 'run' : dpt <= 10 ? 'short' : dpt < 20 ? 'mid' : 'deep'; dcLog(st.dcm, { togo: Math.max(0, st.fd - los0), down: st.dcDown }, kind, runP ? (S.playId || 'inside') : null, out === 'INTERCEPTED' ? -15 : xOf); }      /* v0.96: the coordinator's book on this opponent (what he called, by down and distance, and what it gained; an interception counts as -15) */
@@ -399,6 +433,7 @@ function createGame(o) {
     }
     if ((out === 'COMPLETE' || out === 'SACKED' || out === 'RUSH') && spotRaw <= 0) { st.score[1] += 2; box.sf++; msg('SAFETY +2 CPU', 'bad'); return proceed('cpu', G.START); }
     const spot = out === 'INCOMPLETE' ? los0 : Math.min(99, Math.round(spotRaw));
+    { const HS = activeCfg().BODY && activeCfg().BODY.HASH; if (HS && HS.GAME && P.endY !== undefined && P.endY !== null) st.bd = clamp(Math.round(P.endY * 2) / 2, -HS.BD, HS.BD); }      /* v1.44 (SIM, BODY.HASH): the next snap is where this play ended, held to the hashes (to the half yard); an incompletion keeps the spot */
     if (out !== 'INCOMPLETE' && spot >= st.fd) { if (tries) tries[0]++; box.firsts++; setBall(spot); }
     else { st.los = spot; st.down++; st.dist = st.fd - spot; st.go4 = false;
       if (st.down > 4) { msg('TURNOVER ON DOWNS', 'bad'); return proceed('cpu', clamp(100 - spot, 1, 99)); } }
@@ -415,6 +450,10 @@ function createGame(o) {
       return;
     }
     if (st.phase === 'dcall' && a.t === 'DCALL') return cpuDrive(st.dc.start, a.id);       /* a.id = a scheme id or 'AUTO' */
+    if (a.t === 'AUDIBLE') {      /* v1.39 (SIM, BODY.AUD): change the call at the line: the same defense (its scheme, look and press/off), the same motion; a pass play only */
+      if (PLAY_BY_ID[a.play] && !runPlayOf(a.play)) { st.call = a.play; const B0 = activeCfg().BODY; if (B0 && B0.AUD && B0.AUD.ON) st.audible = true; }
+      return;
+    }
     if (a.t === 'CALL') { if (a.play === 'RANDOM' || PLAY_BY_ID[a.play] || runPlayOf(a.play)) st.call = runPlayOf(a.play) || a.play; return; }       /* v0.12: the play call is an action; it sticks until it is changed */
     if (st.phase === 'presnap' && a.t === 'KICK_LATE' && lateFG()) return doFG(true);
     if (st.phase === 'drive' && a.t === 'CONTINUE') {
@@ -429,6 +468,24 @@ function createGame(o) {
   /* the play for this snap: the standing call, or for RANDOM a draw from its OWN stream (game seed + play number), never the game's rng, so a random call cannot disturb anything else */
   function playIdOf(n) { const p = n ? playOf(n) : null; return p ? p.id : null; }
   function callId() { return st.call === 'RANDOM' ? randomPlayId(o.seed, st.playNo, !!o.runsInRandom) : st.call; }
+  /* v1.35 (SIM, BODY.MOTION) the offense's pre-snap motion: o.motion = OFF / ACROSS / SHORT / JET (every pass play) or MIX (about half the pass plays, a kind drawn from
+     its OWN stream, game seed + play number: nothing else's randomness moves). The slot receiver (WR3) goes in motion. */
+  /* v1.46 (SIM, BODY.HASH.PASS_STRONG; #320): from a hash, a pass play is flipped when its strength (the side with more men running routes, the back left out) is away from the wide side */
+  function passFlip(concept, bd) {
+    const pp = playOf(concept); if (!pp || !pp.p || !bd) return false;
+    let s = 0; pp.p.forEach(function (q, i) { if (i === 3 || String(q.t).toUpperCase() === 'BLOCK') return; s += Math.sign(q.y - 20); });
+    return s !== 0 && Math.sign(s) !== (bd < 0 ? 1 : -1);
+  }
+  function motionCall(run, concept) {
+    const M = activeCfg().BODY && activeCfg().BODY.MOTION; if (!M || !M.ON || run || !o.motion || o.motion === 'OFF') return null;
+    let k = o.motion;
+    if (k === 'AUTO') {      /* v1.38: by the call's depth (BODY.MOTION.AUTO shares; own stream) */
+      const dpt = playDepthOf(playOf(concept) ? playOf(concept).id : concept), tb = M.AUTO && M.AUTO[dpt <= 10 ? 'short' : dpt < 20 ? 'mid' : 'deep']; if (!tb) return null;
+      let u = mulberry32((o.seed ^ Math.imul(st.playNo + 1, 0x2545F491) ^ 0x4D07) >>> 0)(); k = null; Object.keys(tb).forEach(function (q) { if (k === null) { u -= tb[q]; if (u < 0) k = q; } });
+    }
+    if (k === 'MIX') { const u = mulberry32((o.seed ^ Math.imul(st.playNo + 1, 0x2545F491) ^ 0x4D07) >>> 0)(); k = u < 0.5 ? null : u < 0.65 ? 'ACROSS' : u < 0.75 ? 'SHORT' : u < 0.85 ? 'JET' : u < 0.92 ? 'ORBIT' : 'STACK'; }
+    return k && M[k] ? { kind: k, r: 2 } : null;
+  }
   function newSim(concept, run) {
     const two = st.phase === 'two' || st.phase === 'xp';           /* the box behind the extra point screen shows the two-point spot too */
     if (concept === undefined || concept === null) concept = callId();
@@ -441,10 +498,16 @@ function createGame(o) {
     const sim = createSim({ teams: [me, cpu], rng: mulberry32(seed), config: cfg });
     /* v0.15 (E4): LIVE DEFENSE = FULL picks the scheme and the look from their own stream (the game's and the sim's randomness are untouched, so a FULL game differs from a BASIC one only in the defense); a run keeps the BASIC front */
     const BDg = B.BODY, DC = BDg && BDg.DC && BDg.DC.ON ? BDg.DC : null, runCall = !!(BDg && BDg.FRONTS && BDg.FRONTS.ON && BDg.FRONTS.CALLED);      /* v0.96 (SIM): the coordinator calls the defense (FULL / ADVANCED), on runs too (FRONTS.CALLED): he doesn't know it's a run */
-    const ctxDC = DC && !two && (o.liveDefense === 'FULL' || o.liveDefense === 'ADVANCED') ? { togo: Math.max(0, st.fd - st.los), los: st.los, down: st.down, late: st.clock <= qLen * G.LATE_Q, lead: st.score[1] > st.score[0] } : null;
-    const dcId = ctxDC && !o.forceLive ? dcPick(o.seed, st.playNo, st.dcm, ctxDC, o.liveDefense, DC) : null; st.dcLast = dcId; st.dcDown = st.down;
-    const live = (o.liveDefense === 'FULL' || o.liveDefense === 'ADVANCED') && (!run || (runCall && ctxDC)) ? pickLive(o.seed, st.playNo, diff - 5, dcId ? dcId.id : o.forceLive, two ? undefined : { togo: Math.max(0, st.fd - st.los), los: st.los, depth: playDepthOf(playIdOf(concept)), down: st.down }, o.liveDefense) : undefined;      /* v0.27: ADVANCED = the phone's 41 (the down only matters there: the short-yardage fronts) */      /* v0.15.1: the smart call reads the distance to go, the field spot and how deep the play goes (not on a two-point try) */
-    sim.setup(Object.assign({ concept: concept, defense: DEFENSE_NAMES[st.defIdx], run: !!run, runPlay: rid || undefined, diffK: diff - 5, two: two, live: live }, dcId && dcId.spy ? { spy: dcId.spy } : {}));      /* v1.04: the coordinator's spy */      /* a run play: the same formation, a handoff to the RB; diffK only changes the run defense's speed and reaction */
+    const ctxDC = DC && !two && (o.liveDefense === 'FULL' || o.liveDefense === 'ADVANCED') ? { togo: Math.max(0, st.fd - st.los), los: st.los, down: st.down, late: st.clock <= qLen * G.LATE_Q, lead: st.score[1] > st.score[0], style: o.dcStyle || null } : null;
+    const keep = st.audible && st.preSnap && st.preSnap.playNo === st.playNo && !run && !two ? st.preSnap : null; st.audible = false;      /* v1.39: an audible keeps what the defense already showed */
+    let dcId = keep ? keep.dcId : ctxDC && !o.forceLive ? dcPick(o.seed, st.playNo, st.dcm, ctxDC, o.liveDefense, DC) : null;
+    if (!keep && dcId && DC.HOT_PASS && DC.HOT_PASS.ON && !run) { const g2 = mulberry32((o.seed ^ Math.imul(st.playNo + 1, 0x3C6EF372) ^ 0x9E37) >>> 0), pool = (o.liveDefense === 'ADVANCED' ? LIVE_ADV : LIVE_SCHEMES).filter(function (s) { return !s.sy && LIVE_FAM[s.id] !== 'V'; }), cx = dcPassCounter(st.dcm, DC.HOT_PASS, pool, g2()); if (cx) { dcId = { id: cx.id }; st.dcHot = cx.hot; } else st.dcHot = null; }      /* v1.21 (SIM) */ st.dcLast = dcId; st.dcDown = st.down;
+    const live = keep ? (keep.live ? JSON.parse(JSON.stringify(keep.live)) : undefined) : (o.liveDefense === 'FULL' || o.liveDefense === 'ADVANCED') && (!run || (runCall && ctxDC)) ? pickLive(o.seed, st.playNo, diff - 5, dcId ? dcId.id : o.forceLive, two ? undefined : { togo: Math.max(0, st.fd - st.los), los: st.los, depth: playDepthOf(playIdOf(concept)), down: st.down }, o.liveDefense) : undefined;      /* v0.27: ADVANCED = the phone's 41 (the down only matters there: the short-yardage fronts) */      /* v0.15.1: the smart call reads the distance to go, the field spot and how deep the play goes (not on a two-point try) */
+    if (!keep && live && dcId && dcId.tech) live.tech = dcId.tech;      /* v1.31: press or off, the coordinator's call */
+    const mo = keep ? keep.mo : motionCall(run, concept);
+    const hb = !two && st.bd && B.BODY && B.BODY.HASH ? (run ? (st.bd < 0 ? { bd: st.bd, flip: true } : { bd: st.bd }) : (B.BODY.HASH.PASS_STRONG && passFlip(concept, st.bd) ? { bd: st.bd, flip: true } : { bd: st.bd })) : {};      /* v1.44: the ball's spot across the field; v1.45: from the left hash a run goes the other way, to the wide side (runs go to -y unflipped) */
+    { const B1 = B.BODY; if (B1 && B1.AUD && B1.AUD.ON) st.preSnap = !run && !two ? { playNo: st.playNo, dcId: dcId, live: live ? JSON.parse(JSON.stringify(live)) : null, mo: mo } : null; }
+    sim.setup(Object.assign({ concept: concept, defense: DEFENSE_NAMES[st.defIdx], run: !!run, runPlay: rid || undefined, diffK: diff - 5, two: two, live: live }, dcId && dcId.spy ? { spy: dcId.spy } : {}, mo ? { motion: mo } : {}, hb));      /* v1.04: the coordinator's spy */      /* a run play: the same formation, a handoff to the RB; diffK only changes the run defense's speed and reaction */
     return sim;
   }
   /* the Result in the league's shape (v0.11): top level {wk, h, a, sc, src:"pc"} like a stored game row, h and a team INDEXES (0..7 = position in the file's teams), sc = [home points, away points],

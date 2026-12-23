@@ -133,7 +133,7 @@ function createBrainPlayer(o) {
     if (phase === 'run') {
       const c = baPlayer(S, S.ball.carrier), p = baXf(c);
       ob.runner = { x: p.x, y: p.y, vx: p.vx, vy: p.vy, spd: c.spd, jcd: Math.max(0, P.jukeT + CFG.RUN.JUKE_CD - S.t) };
-      if (RUNHOLE && S.run) { const hl = RUNPLAYS_ALL[P.runId || runPlay].hole; ob.run = { hole: { x: S.los - BA.DX + hl[0], y: CFG.FIELD_W / 2 + (HOLE_FLIP ? -hl[1] : hl[1]) - BA_DY } };
+      if (RUNHOLE && S.run) { const hl = RUNPLAYS_ALL[P.runId || runPlay].hole; ob.run = { hole: { x: S.los - BA.DX + hl[0], y: CFG.FIELD_W / 2 + (S.bd || 0) + ((HOLE_FLIP ? -1 : 1) * (S.flip ? -1 : 1) * hl[1]) - BA_DY } };      /* v1.45: the hole moves with the ball (hash) and turns over with a flipped run */
         if ((RUNPLAYS_ALL[P.runId || runPlay].read || S.runReadOn) && sim.info && sim.info.runRead) { const rr = sim.info.runRead(); if (rr) ob.run.hole.y = c.y + rr.y / 0.9 * 2.5 - BA_DY; } }      /* v0.88 (SIM): a read play (OUTSIDE ZONE): the hole is the lane the back's read picks (sim.info.runRead: bounce, the hole, cut up or cut back), not a fixed spot */      /* a designed run only: after a catch (S.run false) there is no hole */
     }
     return ob;
@@ -144,6 +144,51 @@ function createBrainPlayer(o) {
     return { scheme: S.live ? S.live.scheme : null, look: S.live ? S.live.look : null, defense: S.defense, rush: rush, man: man, zone: zone };
   }
 
+  /* v1.29 (SIM, PC_AIQB.CALL) RUN OR PASS BY THE SITUATION (owner, Dec 20 2026: step 3 of the decision plan; "this is a more pass happy game ... allow for that style").
+     The chance he calls a run: NFL-like by down and distance (RUN[down] by yards to go: about half on 1st-and-10, most on 3rd-and-1, almost none on
+     3rd-and-long), more near the goal line, more when protecting a 4th-quarter lead, far less when behind late or in a 2-minute drill; then times the
+     team's style (STYLE: BALANCED about 42% runs over a game like the NFL average, PASS about 30%, AIR about 20%). Which run: by the yards to go (MIX). */
+  P.style = o.callStyle || null;      /* the team's style (lab setting AI OFFENSE STYLE), else PC_AIQB.CALL.STYLE */
+  function callStyle() { const C0 = PC_AIQB.CALL; return (P.style && C0.LEAN[P.style] !== undefined) ? P.style : C0.STYLE; }
+  function runChance(o) {
+    const C0 = PC_AIQB.CALL, togo = Math.max(1, o.fd - o.los), dn = Math.min(4, Math.max(1, o.down)), tbl = C0.RUN[dn];
+    let p = tbl[tbl.length - 1][1]; for (let i = 0; i < tbl.length; i++) if (togo <= tbl[i][0]) { p = tbl[i][1]; break; }
+    if (dn === 1 && togo > 10) p = C0.FIRST_LONG;
+    if (100 - o.los <= C0.GOAL_R) p += C0.GOAL_ADD;
+    const qL = o.qLen || 900, half = o.clock > qL * 2 ? o.clock - qL * 2 : o.clock, lead = (o.score.me || 0) - (o.score.op || 0);
+    if (o.clock <= qL && lead >= C0.LEAD_PTS) p *= C0.LEAD_K;      /* 4th quarter, ahead: run the clock */
+    else if ((o.clock <= qL && lead <= -C0.TRAIL_PTS) || (half <= C0.TWO_MIN && lead <= 0)) p *= C0.HURRY_K;      /* behind late, or a 2-minute drill: throw */
+    return Math.max(0, Math.min(0.9, p * C0.LEAN[callStyle()]));
+  }
+  /* v1.39 (SIM, PC_AIQB.AUD) THE AI QB'S AUDIBLE: with motion, the tell says man or zone (a zone tell can be a man defense that bumped, AUD.BUMP_P).
+     From the coordinator's measured table (BODY.DC.EV.MAT: what each defense gives up to a short, middle or deep pass), what each kind is worth against the
+     defenses that fit the tell, against what it is worth on average; if another kind gains AUD.MIN more than his call's kind, he checks to a play of that kind. */
+  function shellOf(S) {      /* v1.40: how many deep safeties he sees before the snap (9+ yd off the ball, 0-2) */
+    let n = 0; S.players.forEach(function (p) { if (p.side === 'def' && (p.pos === 'S' || p.pos === 'CB' || p.pos === 'DB') && p.x - S.los >= 9) n++; }); return Math.min(2, n);
+  }
+  function audibleFor(sim, o, id) {
+    const S = sim.state, m = S.motion, A = PC_AIQB.AUD, B = activeCfg().BODY, EV = B && B.DC && B.DC.EV;
+    const SH = A.SHELL_ON ? A.SHELL : null, sh = shellOf(S); if (A.DUMP) A.DUMP.push([S.live && S.live.scheme, sh, m ? m.tell : null]);      /* v1.40: the measuring hook (aiqb AQ="AUD.DUMP=[]") */
+    if ((!m && !SH) || !EV || !EV.MAT) return null;
+    const togo = Math.max(1, o.fd - o.los), GE = EV.GE || [1, 2, 3, 5, 7, 10, 15];
+    const ge = function (row) { for (let i = 0; i < GE.length; i++) if (GE[i] >= togo) return row[i + 1]; return row[GE.length] * GE[GE.length - 1] / togo; };
+    const val = function (row) { return row[0] + EV.FD * ge(row); }, kinds = ['short', 'mid', 'deep'], keys = Object.keys(EV.MAT).filter(function (k) { return k.indexOf('|') < 0; });
+    /* v1.40: with A.SHELL, what each defense is worth is weighted by how often it is called (the prior) and how likely it is to show this many deep safeties
+       (and, with motion, this tell); without it, as v1.39 (motion only, every defense alike) */
+    const prior = function (k) { return SH ? (SH[k] ? SH[k][0] : 0) : 1; };
+    const like = function (k) { const isMan = A.MAN.indexOf(k) >= 0; const tl = !m ? 1 : m.tell === 'MAN' ? (isMan ? 1 : 0) : (isMan ? A.BUMP_P : 1); return tl * (SH && SH[k] ? SH[k][1 + sh] : 1); };
+    const all = {}, obs = {}; let ws = 0, wp = 0; kinds.forEach(function (q) { all[q] = 0; obs[q] = 0; });
+    keys.forEach(function (k) { const p0 = prior(k); if (!p0) return; const w = p0 * like(k); ws += w; wp += p0; kinds.forEach(function (q) { const v = val(EV.MAT[k][q]); all[q] += p0 * v; obs[q] += w * v; }); });
+    if (!ws || !wp) return null; kinds.forEach(function (q) { obs[q] /= ws; all[q] /= wp; });
+    const kindOf = function (pid) { const d = playDepthOf(pid); return d <= 10 ? 'short' : d < 20 ? 'mid' : 'deep'; }, cur = kindOf(id);
+    let best = cur, bg = 0; kinds.forEach(function (q) { const g = (obs[q] - all[q]) - (obs[cur] - all[cur]); if (g > bg) { bg = g; best = q; } });
+    if (best === cur || bg < A.MIN) return null;
+    const pool = PLAY_RANDOM_IDS.filter(function (pid) { return kindOf(pid) === best; }); return pool.length ? pool[Math.floor(qrng() * pool.length)] : null;
+  }
+  function runMix(o) {
+    const C0 = PC_AIQB.CALL, togo = Math.max(1, o.fd - o.los), m = togo <= 2 ? C0.MIX.SHORT : (o.down >= 2 && togo >= 7) ? C0.MIX.LONG : C0.MIX.BASE;
+    let u = qrng(), id = null; Object.keys(m).forEach(function (k) { if (id === null) { u -= m[k]; if (u <= 0) id = k; } }); return id || Object.keys(m)[0];
+  }
   /* ----- before the snap: one decision per call, whichever box the game is in. Returns {did, actions}. ----- */
   P.presnap = function () {
     const ph = GS.phase;
@@ -152,18 +197,22 @@ function createBrainPlayer(o) {
       return { did: a.type === 'two' ? 'two' : 'xp', actions: [] };
     }
     if (ph === 'choice') {      /* 4th down box: PUNT 0, FIELD GOAL 1, GO FOR IT 2 (the brain's call for a go is held and used at the snap) */
-      const sim0 = host.sim(), a = brain.offense(buildPre(sim0, 'presnap'));
+      const sim0 = host.sim(), o4 = buildPre(sim0, 'presnap'); if (SIMQ && PC_AIQB.CALL && PC_AIQB.CALL.ON && brain.params) brain.params.RUNSHARE = runChance(o4); const a = brain.offense(o4);
       if (a.type === 'punt') { game.act({ t: 'PICK', i: 0 }); P.calls.punt++; return { did: 'punt', actions: [] }; }
       if (a.type === 'fg') { if (game.fgDist() <= PC_GAME.FG_MAX) { game.act({ t: 'PICK', i: 1 }); P.calls.fg++; return { did: 'fg', actions: [] }; } game.act({ t: 'PICK', i: 0 }); P.calls.punt++; return { did: 'punt', actions: [] }; }
       P.held = a; P.calls.go++; game.act({ t: 'PICK', i: 2 }); return { did: 'go', actions: [] };
     }
     if (ph !== 'presnap' && ph !== 'two') return { did: 'none', actions: [] };
     const sim0 = host.sim();
-    const a = P.held || brain.offense(buildPre(sim0, 'presnap')); P.held = null;
+    const CALLQ = SIMQ && PC_AIQB.CALL && PC_AIQB.CALL.ON, o0 = buildPre(sim0, 'presnap');
+    if (CALLQ && !P.held && brain.params) brain.params.RUNSHARE = runChance(o0);
+    const a = P.held || brain.offense(o0); P.held = null;
     let id;
-    if (a.type === 'run') id = (RUNSOBS && a.runPlay && RUNPLAYS_ALL[a.runPlay]) ? a.runPlay : runPlay; else { const pl = a.play ? playOf(a.play) : null; id = pl ? pl.id : 'RANDOM'; }
+    if (a.type === 'run' && CALLQ) id = runMix(o0);
+    else if (a.type === 'run') id = (RUNSOBS && a.runPlay && RUNPLAYS_ALL[a.runPlay]) ? a.runPlay : runPlay; else { const pl = a.play ? playOf(a.play) : null; id = pl ? pl.id : 'RANDOM'; }
     game.act({ t: 'CALL', play: id }); host.rebuild();      /* the call sheet, then the play is built for it (the formation and the defense's look follow the call, as they do for a human) */
-    const sim = host.sim();
+    let sim = host.sim();
+    if (SIMQ && PC_AIQB.AUD && PC_AIQB.AUD.ON && a.type !== 'run' && ph === 'presnap') { const nid = audibleFor(sim, o0, id); if (nid) { game.act({ t: 'AUDIBLE', play: nid }); host.rebuild(); sim = host.sim(); id = nid; P.calls.aud = (P.calls.aud || 0) + 1; } }      /* v1.39: the tell says his call is a poor one: check to a better kind */
     P.snap = baDefenders(sim.state).map(function (d) { return { x: d.x, y: d.y, k: d.k }; });      /* the snapshot: AFTER the call, BEFORE the snap, for the whole play */
     P.type = a.type; P.call = id; P.runId = a.type === 'run' ? id : null; P.thrown = false; P.thr = null; P.jukeT = -9; P.lastTruth = truthOf(sim); P.plays++; P.calls[a.type === 'run' ? 'run' : 'pass']++;
     return { did: 'snap', actions: [{ t: 'SNAP' }] };
@@ -174,6 +223,7 @@ function createBrainPlayer(o) {
     const sim = host.sim(), S = sim.state;
     if (S.phase !== 'live') return [];
     const b = S.ball.state;
+    if (b === 'carried' && SIMQ && PC_AIQB.RUNEV && PC_AIQB.RUNEV.ON) { const cr = baPlayer(S, S.ball.carrier); if (cr && cr.role !== 'QB' && !S.run) return runChoose(sim, S, cr); }      /* v1.28: the AI ball carrier picks his way by expected yards (after a catch; on a run once he is past the line) */
     if (b === 'carried') { if (!S.run) return []; }      /* after a catch the lab's runner is automatic (a pass play takes no STEER): nothing to steer */
     else if (b === 'held') { if (S.run || P.type !== 'pass') return []; }
     else return [];                                       /* in the air, picked, dead: the brain is done with this play */
@@ -214,7 +264,8 @@ function createBrainPlayer(o) {
       else acts.push({ t: 'THROW_AT', x: x, y: y, kind: a.throw.bullet ? 'bullet' : 'lob', scheme: 2 });
       P.thrown = true; P.thr = { x: a.throw.x, y: a.throw.y, t: S.t, away: away, bullet: !!a.throw.bullet, los: S.los - BA.DX };
     }
-    if (a.steer !== undefined && S.run) acts.push({ t: 'STEER', x: BRAKE ? 1 : 0, y: a.steer });
+    let rcOn = false; if (S.run && b === 'carried' && SIMQ && PC_AIQB.RUNEV && PC_AIQB.RUNEV.ON) { const cr = baPlayer(S, S.ball.carrier); if (cr && cr.role !== 'QB' && cr.x > S.los + PC_AIQB.RUNEV.RUN_X) { rcOn = true; runChoose(sim, S, cr, true).forEach(function (x) { acts.push(x); }); } }      /* v1.28: on a run, past the line: his line from the chooser, his jukes still the brain's */
+    if (a.steer !== undefined && S.run && !rcOn) acts.push({ t: 'STEER', x: BRAKE ? 1 : 0, y: a.steer });
     if (a.juke && S.run) { acts.push({ t: 'JUKE' }); if (S.t >= P.jukeT + CFG.RUN.JUKE_CD) P.jukeT = S.t; }      /* the sim ignores a juke inside its cooldown, so the adapter's own cooldown clock restarts only on a juke the sim takes */
     return acts;
   };
@@ -250,6 +301,10 @@ function createBrainPlayer(o) {
   function targetOf(sim, S, th) { let tgt = null, bd = PC_AIQB.AUTOLEAD_R; const x = th.x + BA.DX, y = th.y + BA_DY; S.targets.forEach(function (id, i) { const r = baPlayer(S, id); if (!r || r.rtype === 'BLOCK') return; const ls = sim.info.lead(i, th.bullet ? 'bullet' : 'lob'); if (!ls) return; const q = Math.hypot(ls.x - x, ls.y - y); if (q < bd) { bd = q; tgt = i; } }); return tgt; }
   function sepOf(sim, S, i) { const ls = sim.info.lead(i, 'bullet'); if (!ls) return 0; let m = 99; S.players.forEach(function (d) { if (d.side !== 'def') return; m = Math.min(m, Math.hypot(d.x + (d.vx || 0) * 0.3 - ls.x, d.y + (d.vy || 0) * 0.3 - ls.y)); }); return m; }
   function bestOpen(sim, S, minSep) { let best = null, bs = 0; S.targets.forEach(function (id, i) { const r = baPlayer(S, id); if (!r || r.rtype === 'BLOCK' || r.x < S.los - 2) return; const sp = sepOf(sim, S, i), sc = sp + 0.04 * (r.x - S.los); if (sp >= minSep && sc > bs) { bs = sc; best = i; } }); return best; }
+  function feetSpot(S, qb, R) {      /* v1.23: the eligible man nearest the QB who is past the line: the ball goes FEET_SHORT yd short of him, into the ground (legal: there is a receiver in the area) */
+    let best = null, bd = 1e9; S.targets.forEach(function (id) { const r = baPlayer(S, id); if (!r || r.rtype === 'BLOCK' || r.x < S.los) return; const d = Math.hypot(r.x - qb.x, r.y - qb.y); if (d < bd) { bd = d; best = r; } });
+    if (!best || bd > R.FEET_R) return null; const k = Math.max(0, bd - R.FEET_SHORT) / bd; return { x: qb.x + (best.x - qb.x) * k, y: qb.y + (best.y - qb.y) * k };
+  }
   function eyeOf(S, i, r, qb, sim, R) {      /* v0.77: the QB's 'is he open' number (v0.74 anticipation: the room he sees coming at the catch spot), used by every throw he chooses, not only his reads */
     let eye = openOf(S, r);
           if (R.SPOT_K) { const ls = sim.info.lead(i, 'bullet'); if (ls) { const fl = Math.hypot(ls.x - qb.x, ls.y - qb.y) / R.SPOT_V + R.SPOT_T, AN = R.ANT;
@@ -258,6 +313,66 @@ function createBrainPlayer(o) {
               eye = AN.GROW ? Math.min(sp, eye + AN.GROW) : sp;      /* the room he sees coming, but no more than GROW yd over his room now */
             } else S.players.forEach(function (d) { if (d.side !== 'def' || d.mode === 'rush' || d.mode === 'qbchase') return; eye = Math.min(eye, Math.hypot(d.x - ls.x, d.y - ls.y) - R.SPOT_K * (d.spdFull || 7) * fl); }); } }      /* v0.73: he also looks where the ball will meet his man: a defender who can get there while it is in the air (SPOT_K of his speed x the flight) takes the room away; an underneath zone man sitting in the lane of an in-cut is seen */
     return eye; }
+  P.evProbe = function (i) {      /* v1.27: what the QB sees for a throw to receiver i right now (his 'room coming' number, where the ball would be caught, how far, how thrown); used by tools/realism/evdata.js to learn what throws really do */
+    const sim = host.sim(), S = sim.state, qb = baQB(S), R = KT.READS, r = baPlayer(S, S.targets[i]); if (!qb || !r) return null; const ls = sim.info.lead(i, 'bullet'); if (!ls) return null;
+    let nd = null, ndd = 99, n5 = 0, sn = 99; S.players.forEach(function (d) { if (d.side !== 'def' || d.mode === 'rush' || d.mode === 'qbchase') return; const q = Math.hypot(d.x - r.x, d.y - r.y); if (q < ndd) { ndd = q; nd = d; } const qs = Math.hypot(d.x - ls.x, d.y - ls.y); if (qs < 5) n5++; sn = Math.min(sn, qs); });
+    return { eye: eyeOf(S, i, r, qb, sim, R), depth: ls.x - S.los, dist: Math.hypot(ls.x - qb.x, ls.y - qb.y), kind: lineK(r, ls, qb, R), now: openOf(S, r), n5: n5, spot: sn, over: nd ? nd.x - r.x : 0, rel: nd ? Math.hypot(r.vx || 0, r.vy || 0) - Math.hypot(nd.vx || 0, nd.vy || 0) : 0, man: nd && nd.cov && nd.cov.type === 'man' ? 1 : 0, lead: Math.hypot(ls.x - r.x, ls.y - r.y) };
+  };
+  function evOf(i, S) {      /* v1.27 (SIM, PC_AIQB.EV): what a throw to receiver i is worth now, in yards: catch chance x (yards + a first-down bonus) - pick chance x INT_COST, from the model fitted on forced throws and the chooser's own throws (tools/realism/evdata.js, evlogit.js) */
+    const E = PC_AIQB.EV, pb = P.evProbe(i); if (!pb) return -99; const qb = baQB(S);
+    if (E.ONBRK) { const rr = baPlayer(S, S.targets[i]); if (rr && E.ONBRK[rr.rtype] !== undefined && rr.cum && rr.cum.length > 1 && (rr.dist || 0) < rr.cum[1] - E.ONBRK[rr.rtype]) return -99; }      /* v1.42: a slant or hitch is thrown on the break (within ONBRK yd of the end of his stem), not while he is still in it */
+    const acc = (qb && qb.rt && qb.rt.acc) || 5; let v, pc, y;
+    if (!E.W) return -99;
+    {      /* the fitted model (tools/realism/evlogit.js): the same features it was fitted on */
+      const ee = Math.max(-8, Math.min(8, pb.eye)), nn = Math.min(8, pb.now), dd = pb.depth / 10, ff = pb.dist / 10, x = [1, ee, Math.min(ee, 0), Math.max(ee, 2), nn, Math.min(nn, 1.5), Math.min(nn, 3), dd, dd * dd, Math.max(0, dd - 2), ff, acc - 4, dd * ee / 2, dd < 0 ? 1 : 0, dd * nn / 2, Math.min(pb.n5, 3), Math.min(pb.spot, 8) / 4, Math.min(Math.max(pb.over, -5), 5) / 5, Math.max(-3, Math.min(3, pb.rel)) / 3, pb.man, Math.min(pb.lead, 15) / 10, pb.man * dd];
+      const z = function (w) { let s0 = 0; for (let j = 0; j < w.length; j++) s0 += w[j] * x[j]; return s0; };
+      pc = 1 / (1 + Math.exp(-z(E.W.C))); v = [pc, 1 / (1 + Math.exp(-z(E.W.I))), 0]; y = Math.max(0, z(E.W.Y));
+    }
+    const togo = Math.max(1, (GS.fd || 0) - (GS.los || 0)), dn = GS.down || 1;
+    const gv = y >= togo ? y + E.FD : dn >= 3 ? y * E.SHORT3 : y, ag = (S.qb && S.qb.aggr !== undefined) ? S.qb.aggr : 0.5;
+    P.evLast = Object.assign({ pc: pc, pi: v[1], y: y, acc: acc }, pb);
+    return pc * gv - v[1] * E.INT_COST * (1 + E.AGGR_K * (0.5 - ag)) - Math.max(0, 1 - pc - v[1]) * E.INC_COST;
+  }
+  P.evOf = function (i) { return evOf(i, host.sim().state); };      /* for tools/realism */
+  function evHold(S) { const E = PC_AIQB.EV, tr = S.t - (S.qb && S.qb.drop ? S.qb.drop.ready : 1); return E.HOLD[Math.max(0, Math.min(E.HOLD.length - 1, Math.floor(tr / E.HB)))]; }
+  function evNoise(S) { const E = PC_AIQB.EV, qb = baQB(S), acc = (qb && qb.rt && qb.rt.acc) || 5, u1 = Math.max(1e-9, qrng()), u2 = qrng(); return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2) * E.NOISE * Math.max(0.5, 1 + E.NOISE_K * (5 - acc)); }
+  /* v1.28 (SIM, PC_AIQB.RUNEV) THE BALL CARRIER'S EXPECTED-YARDS CHOOSER (owner, Dec 20 2026: step 2 of the decision plan).
+     Every EVERY s he looks at a fan of directions (ANG, degrees off straight downfield). Down each one he runs at his speed; each defender he can see
+     (not one locked on a block unless he is within ENG_R) needs REACT s to react and then comes at his own top speed; where the first one can get
+     a hand on him (REACH yd) the run along that line ends. A direction is worth the yards downfield he gains before then (to the sideline if he gets
+     there first, where he goes out), plus OPEN yd if nobody can get there within T s. Turning costs TURN yd per radian; he keeps his line unless
+     another is worth HYST yd more. JUKE when one man will get to him within JUKE_T s and nobody else close behind. All judgment numbers, checked
+     against what happens (tools/realism/aiqb.js, YAC and yards per carry). */
+  function runChoose(sim, S, cr, noJuke) {
+    const RV = PC_AIQB.RUNEV, FW = CFG.FIELD_W, sp = Math.max(4, Math.hypot(cr.vx || 0, cr.vy || 0), (cr.spd || 7) * (CFG.RUN_BOOST || 1));
+    P.rc = P.rc && P.rc.play === P.plays && P.rc.id === cr.id ? P.rc : { play: P.plays, id: cr.id, th: 0, t: -9 };
+    if (S.t - P.rc.t < RV.EVERY - 1e-6) return [{ t: 'STEER', x: Math.cos(P.rc.th), y: Math.sin(P.rc.th) }];
+    P.rc.t = S.t;
+    const ds = S.players.filter(function (d) { return d.side === 'def' && !(S.t < (d.stun || 0)) && (!(d.eng || d.bl) || Math.hypot(d.x - cr.x, d.y - cr.y) < RV.ENG_R); });
+    let best = null, bv = -1e9, cur = -1e9;
+    RV.ANG.forEach(function (deg) {
+      const th = deg * Math.PI / 180, ux = Math.cos(th), uy = Math.sin(th), vy = Math.min(Math.abs(uy) * sp, CFG.RUN.VY_MAX) * Math.sign(uy), vx = Math.sqrt(Math.max(0, sp * sp - vy * vy));
+      let tc = RV.T, oob = false;
+      if (vy !== 0) { const ty = vy > 0 ? (FW - 0.6 - cr.y) / vy : (cr.y - 0.6) / -vy; if (ty < tc) { tc = Math.max(0, ty); oob = true; } }
+      let hit = 99;
+      for (let k = 1; k * RV.DT <= tc + 1e-9; k++) {
+        const t = k * RV.DT, px = cr.x + vx * t, py = cr.y + vy * t;
+        for (let j = 0; j < ds.length; j++) { const d = ds[j], dv = d.spdFull || d.spd || 7; if (RV.REACT + Math.max(0, Math.hypot(d.x - px, d.y - py) - RV.REACH) / dv <= t) { hit = t; break; } }
+        if (hit < 99) break;
+      }
+      const tEnd = Math.min(tc, hit), open = hit >= 99 && !oob;
+      const val = vx * tEnd + (hit < 99 && !oob ? RV.POST * vx / sp : 0) + (open ? RV.OPEN : 0) + (oob && hit >= 99 ? -RV.OOB : 0) - RV.TURN * Math.abs(th - P.rc.th);
+      if (val > bv) { bv = val; best = th; }
+      if (Math.abs(th - P.rc.th) < 1e-6) cur = val;
+    });
+    if (best !== null && (cur < -1e8 || bv > cur + RV.HYST)) P.rc.th = best;
+    const acts = [{ t: 'STEER', x: Math.cos(P.rc.th), y: Math.sin(P.rc.th) }];
+    if (!noJuke && RV.JUKE_T > 0 && S.t >= P.jukeT + CFG.RUN.JUKE_CD) {      /* one man about to get to him, nobody else close: make him miss */
+      let n1 = 0, n2 = 0; ds.forEach(function (d) { const tt = RV.REACT * 0 + Math.max(0, Math.hypot(d.x - cr.x, d.y - cr.y) - RV.REACH) / (d.spdFull || d.spd || 7); if (tt < RV.JUKE_T) n1++; else if (tt < RV.JUKE_T * 2.5) n2++; });
+      if (n1 === 1 && n2 === 0) { acts.push({ t: 'JUKE' }); P.jukeT = S.t; }
+    }
+    return acts;
+  }
   function shortOK(sim, i, qb, R) {      /* v0.80: under duress (pressure, on the run, the scramble drill, the checkdown) he throws what he can get out quickly: a man whose ball travels no more than DURESS_MAX yd */
     if (!R.DURESS_MAX) return true; const ls = sim.info.lead(i, 'bullet'); return !ls || Math.hypot(ls.x - qb.x, ls.y - qb.y) <= R.DURESS_MAX; }
   function lineK(r, lsp, qb, R) {      /* v0.73: a bullet unless it is long AND he is going deep (over the top of the coverage) or it is past BULLET_MAX; an out or a dig 25 yd across the field goes on a line */
@@ -329,7 +444,7 @@ function createBrainPlayer(o) {
       if (M.mode === 'scr' && pr <= K.READS.PRESS_R) {
         let bi = null, bo = -99; M.reads.forEach(function (i) { const rr = baPlayer(S, S.targets[i]), o = openOf(S, rr); if (K.READS.ALL_EYE) { if (o < M.need * K.READS.PRESS_K0 || !shortOK(host.sim(), i, qb, K.READS)) return; const e = eyeOf(S, i, rr, qb, host.sim(), K.READS); if (e > bo) { bo = e; bi = i; } return; } if (o > bo) { bo = o; bi = i; } });      /* v0.77 (ALL_EYE): among the men with the room he wanted before (PRESS_K0 x his need, by the room now), the one with the most room coming (before: the most room now, which favoured the go route running away from everyone) */
         if (bi !== null && (K.READS.ALL_EYE || bo >= M.need * K.READS.PRESS_K)) { if (setOK()) { M.mode = 'set'; M.setT0 = t; M.setTgt = bi; M.setWhy = 'ON THE RUN'; out.push({ t: 'QBMOVE', x: 0, y: 0 }); return out; } out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW', target: bi, kind: 'bullet' }); P.thrown = true; M.mode = 'done'; M.why = 'ON THE RUN'; return out; }
-        if (qb.x < S.los - 1 && qrng() < K.READS.AWAY_P) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2 }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY'; return out; }
+        if (qb.x < S.los - 1 && qrng() < K.READS.AWAY_P) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY'; return out; }
         M.mode = 'run';
       }
     }
@@ -357,7 +472,14 @@ function createBrainPlayer(o) {
         if (bi === null) M.reads.forEach(function (i) { const rr = baPlayer(S, S.targets[i]), o = openOf(S, rr); if (K.READS.ALL_EYE) { if (o < M.need * K.READS.PRESS_K0 || !shortOK(host.sim(), i, qb, K.READS)) return; const e = eyeOf(S, i, rr, qb, host.sim(), K.READS); if (e > bo) { bo = e; bi = i; } return; } if (o > bo) { bo = o; bi = i; } });      /* v0.77 (ALL_EYE): among the men with the room he wanted before (PRESS_K0 x his need, by the room now), the one with the most room coming (before: the most room now, which favoured the go route running away from everyone) */
         if (bi !== null && (R.ALL_EYE || bo >= M.need * R.PRESS_K)) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW', target: bi, kind: 'bullet' }); P.thrown = true; M.mode = 'done'; M.why = 'PRESSURE'; return out; }
         if (ty === 'SCRAMBLER' || ty === 'DUAL') { const sd = escSide(S); if (sd) { M.mode = 'scr'; M.side = sd; M.t0 = t; } }
-        if (M.mode === 'pocket' && qrng() < R.AWAY_P * (QP ? QP.AWAY : 1) && !(R.GROUND && Math.abs(qb.y - CFG.FIELD_W / 2) <= R.GROUND_BOX)) {      /* v0.97 (SIM, READS.GROUND): INTENTIONAL GROUNDING: inside the tackle box (GROUND_BOX yd of the ball's spot) a throw to nowhere is a foul, so he doesn't throw it away there; he hangs in (or finds a man) */ out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2 }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY'; return out; }
+        if (M.mode === 'pocket' && SIMQ && R.FEET && R.GROUND && Math.abs(qb.y - CFG.FIELD_W / 2) <= R.GROUND_BOX && qrng() < R.AWAY_P * (QP ? QP.AWAY : 1)) { const ft = feetSpot(S, qb, R); if (ft) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: ft.x, y: ft.y, kind: 'bullet', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY (AT HIS FEET)'; return out; } }      /* v1.23 (SIM, READS.FEET): inside the tackle box a throw-away is legal when it goes to an eligible man's area: he throws it at his feet (as NFL QBs do) instead of taking the sack */
+        if (M.mode === 'pocket' && qrng() < R.AWAY_P * (QP ? QP.AWAY : 1) && !(R.GROUND && Math.abs(qb.y - CFG.FIELD_W / 2) <= R.GROUND_BOX)) {      /* v0.97 (SIM, READS.GROUND): INTENTIONAL GROUNDING: inside the tackle box (GROUND_BOX yd of the ball's spot) a throw to nowhere is a foul, so he doesn't throw it away there; he hangs in (or finds a man) */ out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY'; return out; }
+      }
+      if (SIMQ && R.CLOCK2 && M.mode === 'pocket' && !S.qb.roll && t >= (R.CLOCK2_SET && S.qb.drop ? S.qb.drop.ready + R.CLOCK2_SET : R.CLOCK2 + (S.qb.drop ? S.qb.drop.ready - 1 : 0)) && !(ty === 'SCRAMBLER' || ty === 'DUAL')) {      /* v1.23 (SIM, READS.CLOCK2): the clock in his head for every dropback: at CLOCK2 s (later on a deeper drop); v1.24 (CLOCK2_SET): CLOCK2_SET s after he is set at the end of his drop a pocket passer is done waiting: the best man with any room (CLOCK2_K of what he wanted), else he throws it away (at a man's feet inside the tackle box, out of bounds outside it) */
+        let bi = null, bo = -99; M.reads.forEach(function (i) { if (!shortOK(sim, i, qb, R)) return; const q = eyeOf(S, i, baPlayer(S, S.targets[i]), qb, sim, R); if (q > bo) { bo = q; bi = i; } });
+        if (bi !== null && bo >= M.need * R.CLOCK2_K) { const lsp = sim.info.lead(bi, 'bullet'); out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW', target: bi, kind: lineK(baPlayer(S, S.targets[bi]), lsp, qb, R) }); P.thrown = true; M.mode = 'done'; M.why = 'CLOCK'; return out; }
+        const inBox = Math.abs(qb.y - CFG.FIELD_W / 2) <= R.GROUND_BOX, ft = inBox ? (R.FEET ? feetSpot(S, qb, R) : null) : { x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2 };
+        if (ft) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: ft.x, y: ft.y, kind: inBox ? 'bullet' : 'lob', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = inBox ? 'AWAY (AT HIS FEET)' : 'AWAY'; return out; }
       }
       if (M.mode === 'pocket' && M.ri < M.reads.length) {
         const i = M.reads[M.ri], r = baPlayer(S, S.targets[i]), last = M.ri === M.reads.length - 1 && r.pos === 'RB';
@@ -366,7 +488,10 @@ function createBrainPlayer(o) {
         if (t >= M.rt0) {
           let dmax = 0; (r.route || []).forEach(function (p) { dmax = Math.max(dmax, p.x - S.los); });
           const eye = eyeOf(S, i, r, qb, sim, R);
-          if (eye >= (last ? R.CHECK_OPEN : M.need + (QP && dmax >= R.DEEP ? QP.DEEP : 0) + (R.ANT && R.ANT.ON && R.ANT.NEED !== undefined ? 0 : R.FLIGHT_K * Math.max(0, dmax - 10) / 10))) {      /* v0.99: a GUNSLINGER takes a deep ball with less room (QP.DEEP < 0), a MANAGER wants more */      /* v0.75: the anticipated room already counts the flight */      /* a longer throw needs more room: the defender closes while it is in the air */
+          const lsD = SIMQ && R.DEEP_GAP ? sim.info.lead(i, 'bullet') : null, dGap = lsD && lsD.x - S.los >= R.DEEP_AT ? R.DEEP_GAP : 0;      /* v1.25 (SIM, READS.DEEP_GAP): a ball caught DEEP_AT+ yd downfield is judged against what deep balls really do: the 'room coming' number runs DEEP_GAP yd lower for them (the long flight lets every defender close on paper), so he takes a deep shot when his man has a step, not only when he is wide open */
+          const EVQ = SIMQ && PC_AIQB.EV && PC_AIQB.EV.ON;      /* v1.27: the expected-yards chooser: he throws to the man he is reading when that throw is worth more than holding on (what a typical later throw on this play is worth, learned), give or take his misjudgment; his last man (the back) when it is worth anything */
+          if (EVQ && !(M.evN && M.evN[M.ri] !== undefined)) { M.evN = M.evN || {}; M.evN[M.ri] = evNoise(S); }      /* his misjudgment of this man: once per read, not a new guess every tick */
+          if (EVQ ? evOf(i, S) + M.evN[M.ri] >= (last ? PC_AIQB.EV.LAST : evHold(S)) : eye >= (last ? R.CHECK_OPEN : M.need - dGap + (QP && dmax >= R.DEEP ? QP.DEEP : 0) + (R.ANT && R.ANT.ON && R.ANT.NEED !== undefined ? 0 : R.FLIGHT_K * Math.max(0, dmax - 10) / 10))) {      /* v0.99: a GUNSLINGER takes a deep ball with less room (QP.DEEP < 0), a MANAGER wants more */      /* v0.75: the anticipated room already counts the flight */      /* a longer throw needs more room: the defender closes while it is in the air */
             const lsp = sim.info.lead(i, 'bullet'); out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW', target: i, kind: lineK(r, lsp, qb, R) });
             P.thrown = true; M.mode = 'done'; M.why = (M.shot && M.ri === 0 ? 'SHOT' : 'READ ' + (M.ri + 1)); return out;
           }
@@ -374,6 +499,7 @@ function createBrainPlayer(o) {
           if (QP && QP.CLOCK && t >= QP.CLOCK + (S.qb.drop ? S.qb.drop.ready - 1 : 0) && M.ri < M.reads.length - 1) { const bk = M.reads[M.reads.length - 1]; if (baPlayer(S, S.targets[bk]).pos === 'RB') { M.ri = M.reads.length - 1; M.rt0 = null; } }      /* v0.99: the clock in his head: time's up (CLOCK s, later on a deeper drop), he skips to his back */
         }
       } else if (M.mode === 'pocket' && M.noneT && R.CHECK_K) {      /* v0.77: every read gone: he keeps looking for anyone with a little room coming (the checkdown), else he hangs in */
+        if (SIMQ && R.FEET && R.AWAY_HOLD && t >= M.noneT + R.AWAY_HOLD && !(ty === 'SCRAMBLER' || ty === 'DUAL')) { const inBox = Math.abs(qb.y - CFG.FIELD_W / 2) <= R.GROUND_BOX, ft = inBox ? feetSpot(S, qb, R) : { x: qb.x + 12, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2 }; if (ft) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: ft.x, y: ft.y, kind: inBox ? 'bullet' : 'lob', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = inBox ? 'AWAY (AT HIS FEET)' : 'AWAY'; return out; } }      /* v1.23 (SIM, READS.AWAY_HOLD): every read gone and no checkdown for AWAY_HOLD s: a pocket passer gets rid of it (NFL QBs throw away about 3-4% of dropbacks) instead of holding until he is sacked */
         let bi = null, bo = -99; M.reads.forEach(function (i) { if (!shortOK(sim, i, qb, R)) return; const q = eyeOf(S, i, baPlayer(S, S.targets[i]), qb, sim, R); if (q > bo) { bo = q; bi = i; } });
         if (bi !== null && bo >= M.need * R.CHECK_K * (QP ? QP.CHECK : 1)) { const lsp = sim.info.lead(bi, 'bullet'); out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW', target: bi, kind: lineK(baPlayer(S, S.targets[bi]), lsp, qb, R) }); P.thrown = true; M.mode = 'done'; M.why = 'CHECKDOWN'; return out; }
       } else if (!M.noneT) {
@@ -418,7 +544,7 @@ function createBrainPlayer(o) {
     if (M.mode === 'run') mv = { x: 1, y: M.side * 0.12 };
     if ((M.mode === 'run' || M.mode === 'scr') && TYPEMODE && K.READS && K.READS.DUMP_R && qb.x < los - 0.5 && Math.abs(qb.y - CFG.FIELD_W / 2) > K.READS.DUMP_BOX && !M.dumpTried && !M.tucked) {      /* v1.04: not once he has tucked it: he is going for the yards */      /* v0.77: about to go down behind the line outside the tackle box: throw it away (he decides once) */
       let pu = 99; defs.forEach(function (d) { if (d.mode === 'qbchase' || d.mode === 'pursue' || d.mode === 'rush') pu = Math.min(pu, Math.hypot(d.x - qb.x, d.y - qb.y)); });
-      if (pu <= K.READS.DUMP_R) { M.dumpTried = true; if (qrng() < K.READS.DUMP_P) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 10, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2 }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY (ON THE RUN)'; return out; } }
+      if (pu <= K.READS.DUMP_R) { M.dumpTried = true; if (qrng() < K.READS.DUMP_P) { out.push({ t: 'QBMOVE', x: 0, y: 0 }, { t: 'THROW_AT', x: qb.x + 10, y: qb.y < CFG.FIELD_W / 2 ? -2 : CFG.FIELD_W + 2, kind: 'lob', scheme: 2, junk: true }); P.thrown = true; M.mode = 'done'; M.why = 'AWAY (ON THE RUN)'; return out; } }
     }
     out.push({ t: 'QBMOVE', x: mv.x, y: mv.y });
     return out;

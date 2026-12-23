@@ -29,6 +29,10 @@ const CAM_TV = {
   FOLLOW: 2.2,       /* follow speed (per second) */
 };
 const L3D_RUNCATCH = { ON: true, SP: 4, DEEP: 18, T: 0.3, YD: 3 };      /* 1.14 (owner's NFL deep-ball clip): a receiver still running at the catch keeps his running legs (the crouched catch pose at speed slid him); on a deep ball (thrown over DEEP yd past the line) his hands go up only for the last T s or YD yd (was 0.55 s / 6 yd), tracking it at full speed until then */
+const L3D_DRIFT = { ON: true, CELL: 4, LIN0: 0.1, LIN1: 1.1, LIN_ME: 0.4, PACE0: 0.9, PACE1: 1.25, BEND0: 0.12, BEND1: 0.3, BEND_MAX: 3, HIPS: 0.3, HIP_UP: 0.1, HIP_FW: 0.02, HIP_W: 0.2, JOG: 5, FAR_T: 7 };      /* JOG: yd/s a far man jogs back at; FAR_T: at most s */      /* 1.29 between plays: linger LIN0-LIN1 s (shared by men who ended within a CELL-yd square, plus up to LIN_ME of their own), walk at PACE x the old time, on a path bowed BEND x its length (at most BEND_MAX yd); HIPS share walk with hands on hips */
+const L3D_TKLAND = { ON: true, DOWN: 0.75, REACH: 0.55, V: 2.5, MAX: 1.6, T_AFTER: 0.25 };      /* 1.28: the tackler goes down with the runner 3 times in 4 (was half), and lands with his chest across the runner's hips: his hips REACH yd from the runner's, eased at V yd/s, not if over MAX yd away */
+const L3D_STRIDE = { ON: true, FWD: 0.2, BACK: 0.3, FROM: 1.2, RAMP: 1.0, IN: 6, MAXLEN: 0.985 };      /* 1.27: share of the knee bend taken out while running (FWD) or backpedaling (BACK), from FROM yd/s, full RAMP later */
+const L3D_QBCARRY = { ON: true, OUT: 0.26, DN: 0.12, SIDE: 0.05, W: 0.085, MAX_SP: 4.5 };      /* 1.25: the ball OUT yd in front of his chest bone, DN below it, SIDE toward his throwing side, hands W either side; off over MAX_SP yd/s (a scramble: one hand) */
 const L3D_WALK = { MAX: 14, SPEED: 2.8, TIME: 4.2, HURRY: 0.35 };      /* 1.12 (owner: yes to calmer walks; a snap press still hurries them): walk back at about 2.8 yd/s (was 4.5), at most 4.2 s */      /* 1.6: HURRY: a snap press while they walk in hurries them to their spots in 0.35 s instead of snapping */      /* 1.5: between plays: start at most 14 yd out, jog in at about 5.5 yd/s, at most 2.6 s */
 const L3D_LOOK = {
   BODY_H: 2.05,      /* a standing man in yards (about 6'2"); multiplied by the position's height factor */
@@ -60,11 +64,11 @@ const L3D_GROUND_HAND = 0.04;      /* 1.9: pre-snap, linemen's down hand to this
 const L3D_PILE_PUSH = false;
 const L3D_CUT = { V: 1.6, ANG: 1.6, TURN: 12 };
 const L3D_FLAGS = { ON: true, JUMP: 0.25 };      /* 1.10: in-page motion flags (see flagCheck) */
-const L3D_TURNCAP = { ON: true, SLOW: 3, RATE: 5.2 };
-const L3D_HEADSLIP = { ON: true, ROLL: 0.22, IN: 6 };      /* 1.10: engaged linemen slip their heads to one side (each to his own left or right, the pair the same way, so the helmets pass beside each other), as on the broadcast */
+const L3D_TURNCAP = { ON: true, SLOW: 3.5, RATE: 4.4 };      /* 1.22 (report card: the last 8 spins were 3.3-4 rad in 0.6 s, at the 5.2 cap): 4.4 rad/s up to 3.5 yd/s */
+const L3D_HEADSLIP = { ON: true, ROLL: 0.36, NECK: 0.14, IN: 14, PITCH: 0.18 };      /* 1.23: IN 14 (was 6) and not waiting on the hands' reach, so the heads are aside at first contact; PITCH: each of the two spine bones turns this far back (rad), so a lineman in the push leans about 0.2 yd less (he leaned 0.5-0.6 yd, nearly flat) */      /* 1.22 (report card, 22 films: helmets 6.9 s, all OL against DL/LB in the push, each leaning 0.5-0.6 yd forward, heads only 0.12 yd apart sideways): a bigger slip, and the neck takes the head further to the same side */      /* 1.10: engaged linemen slip their heads to one side (each to his own left or right, the pair the same way, so the helmets pass beside each other), as on the broadcast */
 const L3D_KEEPNOTE = { ON: true, T: 7, TOP: 0.16 };      /* 1.15: TOP: drawn at this share of the screen height from the top (0 = at the bottom, as before) */
 const L3D_CONT = { ON: true, V: 13, TAU: 0.12, MAX: 6 };      /* 1.9: continuity: no drawn body moves faster than V yd/s; a bigger jump glides out with time constant TAU s (over MAX yd it is a new scene and cuts) */
-const L3D_LOW = { ON: true, IN_BLOCK: 0.3, LINE: 0.3, BACK7: 0.32, SKILL: 0.14, CARRIER: 0.16, QB: 0.1 };      /* 1.8 (owner: "they stay lower"): hip bend (rad) by job once the ball is snapped; the knees bend twice as much */
+const L3D_LOW = { ON: true, IN_BLOCK: 0.3, LINE: 0.3, BACK7: 0.32, SKILL: 0.14, CARRIER: 0.16, QB: 0.1, RUN_FROM: 1.5, RUN_SPAN: 4, RUN_MIN: 0.2, BACKPEDAL: 0.5 };      /* 1.8 (owner: "they stay lower"): hip bend (rad) by job once the ball is snapped; the knees bend twice as much */
 const L3D_HUDDLE = { ON: true, OFF_BACK: 7, DEF_OUT: 9.5, DEF_CALL: 8, DEF_R0: 1.8, DEF_R1: 2.8, R: 1.9, IN: 3.6, HOLD: 1.4, BREAK_SPEED: 3.2, BREAK_MAX: 2.8 };      /* 1.12: IN 3.6 (was 2.4), BREAK_SPEED 3.2 (was 4.2): a calmer walk to the huddle and up to the line */      /* 1.7 (owner: "do ... 4"): huddles between plays: where, how big, how long the walk to it may take and how long they stay in it once all are there (s), how fast they break to the line */
 const L3D_MOVES = { PLANT_A: 0.27, PLANT_B: 0.45, CUT_T: 0.25, CUT_B: 0.72, SPIN_T: 0.55, SPIN_A: 0.18, SPIN_B: 0.82, STIFF_T: 0.55 };      /* 1.7-1.8 (lab v0.88, v0.90): the spin plays the Soccer Spin clip from 18% to 82% of its length over 0.55 s; the stiff arm lasts 0.55 s */
 const L3D_CAP = { UP: 0.118, R: 0.148 };      /* 1.7: the officials' cap: how far above the head bone it sits, and its radius (yd) */
@@ -858,6 +862,31 @@ const V3D = (function () {
   /* 1.8 (owner: "everyone stands up straight after the snap. in reality, they stay lower"): bent knees and hips under the clip. Each thigh turns forward, the shin back twice as far
      and the foot forward again (the foot stays under the hip and flat), the lower back tips forward over the knees, and the hips come down by what the feet rose */
   const CRB = { IN: 5, SPINE: 0.55 }, crQ = new T.Quaternion(), crV = new T.Vector3(), crA = new T.Vector3();
+  function legStraight(b, dt, can) {      /* 1.27 (NFL clips, tracker against tracker: our runners' knees ~10-15 deg more bent, backpedals ~17-20): each leg is stretched toward straight along its own hip-to-ankle line, the foot keeps its angle, and the body rises so the lowest foot stays where it was (no added bob) */
+    const d = b.userData, P = d.pp; if (!P || d.rag) return;
+    const S = L3D_STRIDE, sp = d.rsF !== undefined ? d.rsF : (d.rs || 0), back = (d.lnV || 0) < -0.8;
+    const tgt = can ? Math.max(0, Math.min(1, (sp - S.FROM) / S.RAMP)) * (back ? S.BACK : S.FWD) : 0;
+    d.lsW = (d.lsW || 0) + (tgt - (d.lsW || 0)) * Math.min(1, S.IN * dt); const k = d.lsW; if (k < 0.005) return;
+    const B = P.bones; if (!B.LeftUpLeg || !B.LeftLeg || !B.LeftFoot || !B.RightUpLeg || !B.RightLeg || !B.RightFoot || !B.Hips) return;
+    const lowZ = function () { let z = 1e9; ['LeftToeBase', 'RightToeBase', 'LeftFoot', 'RightFoot'].forEach(function (n) { if (B[n]) { B[n].getWorldPosition(crV); z = Math.min(z, crV.z); } }); return z; };
+    const z0 = lowZ();
+    ['Left', 'Right'].forEach(function (sd) {
+      const H = B[sd + 'UpLeg'], K = B[sd + 'Leg'], A = B[sd + 'Foot'];
+      H.getWorldPosition(flH); K.getWorldPosition(flK); A.getWorldPosition(flA); A.getWorldQuaternion(flFQ);
+      const l1 = flH.distanceTo(flK), l2 = flK.distanceTo(flA), d0 = flH.distanceTo(flA);
+      const cosA = function (dd) { return Math.max(-1, Math.min(1, (l1 * l1 + l2 * l2 - dd * dd) / (2 * l1 * l2))); };
+      const in0 = Math.acos(cosA(d0)), flex = Math.PI - in0; if (flex < 0.05) return;      /* in0: the knee's inside angle (pi = straight) */
+      const in1 = Math.PI - flex * (1 - k), d1 = Math.min(S.MAXLEN * (l1 + l2), Math.sqrt(Math.max(0, l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(in1))));
+      if (d1 <= d0 + 1e-4) return;
+      const th0 = Math.acos(cosA(d0)), th1 = Math.acos(cosA(d1));
+      crV.copy(flA).sub(flH).normalize();      /* the leg's line, kept */
+      flV1.copy(flK).sub(flH); flV2.copy(flA).sub(flK); flAx.crossVectors(flV1, flV2); if (flAx.lengthSq() < 1e-8) return; flAx.normalize();
+      flQ.setFromAxisAngle(flAx, th0 - th1); rotWorld(K, flQ); A.getWorldPosition(flA);
+      flV1.copy(flA).sub(flH).normalize(); flQ.setFromUnitVectors(flV1, crV); rotWorld(H, flQ);
+      A.parent.getWorldQuaternion(flQ2); A.quaternion.copy(flQ2.invert().multiply(flFQ)); A.updateMatrixWorld(true);
+    });
+    const dz = lowZ() - z0; if (dz < 0) { B.Hips.getWorldPosition(crV); crV.z -= dz; B.Hips.parent.worldToLocal(crV); B.Hips.position.copy(crV); B.Hips.updateMatrixWorld(true); }
+  }
   function crouch(b, dt, tgt) {
     const d = b.userData, P = d.pp; if (!P || d.rag) return;
     d.crW = (d.crW || 0) + ((tgt || 0) - (d.crW || 0)) * Math.min(1, CRB.IN * dt); const a = d.crW; if (a < 0.01) return;
@@ -876,7 +905,8 @@ const V3D = (function () {
     if (d.reachK === 'ball' && ev.catchZ !== undefined && ev.catchZ < L3D_CATCHZ.LOW) return Math.min(0.75, (L3D_CATCHZ.LOW - ev.catchZ) * 1.4 + 0.15);      /* 1.9: a low ball: he sinks for it (knees and hips) */      /* 1.9 (owner's film 12:18:03): the push clip is already a low drive; the full bend on top put linemen down on a knee, merged into the man across */
     const L = L3D_LOW, sp = Math.hypot(d.rvx || 0, d.rvy || 0), var2 = 0.85 + (hashOf(String(pl.id) + 'lo') % 31) / 100;
     let a = pl.id === carrierId ? L.CARRIER : pl.pos === 'QB' ? L.QB : blocking || pl.pos === 'OL' || pl.pos === 'DL' ? L.LINE : pl.pos === 'LB' || pl.pos === 'DB' ? L.BACK7 : L.SKILL;
-    if (!blocking) a *= Math.max(0.35, Math.min(1, 1 - (sp - 3) / 7));      /* sprinting men run taller */
+    if (!blocking && (d.lnV || 0) < -0.8) a *= L3D_LOW.BACKPEDAL;      /* 1.25: a backpedal is taller than our full crouch (NFL clips: knees about 15 deg straighter than ours) */
+    if (!blocking) a *= Math.max(L3D_LOW.RUN_MIN, Math.min(1, 1 - (sp - L3D_LOW.RUN_FROM) / L3D_LOW.RUN_SPAN));      /* sprinting men run taller; 1.25 (measured against NFL broadcast clips): moving men stand taller sooner. Real runners' hips stay near standing height; ours sat lower, with knees about 10 deg more bent at 2.5-6 yd/s */
     return a * var2;
   }
   function lean(b, dt) {
@@ -893,6 +923,7 @@ const V3D = (function () {
   }
   /* 1.7: hands to a point (two-bone IK on each arm, eased in): to the ball for a catch (both hands, a little apart), or to the chest of the man he is blocking
      (palms on the front of his pads, inside his shoulders) instead of the push clip's straight arms going into the other man's body */
+  const rcN2 = new T.Vector3(), rcN3 = new T.Vector3();      /* 1.23: the push lean */
   const RCH = { IN: 12, BALL_W: 0.075, CHEST_OUT: 0.17, CHEST_W: 0.12, CHEST_DN: 0.06, IN_W: 0.08, IN_DN: 0.12, OUT_W: 0.24, OUT_UP: 0.1 }, rcT = [new T.Vector3(), new T.Vector3()], rcC = new T.Vector3(), rcM = new T.Vector3(), rcU = new T.Vector3();
   function ik2(B, tgt, W, sg) {
     if (!B[0] || !B[1] || !B[2]) return;
@@ -910,11 +941,16 @@ const V3D = (function () {
     const kind = k || d.rcLast; if (k) d.rcLast = k; if (!kind) return;
     if (!d.wrB) { const g = function (n) { return P.obj.getObjectByName('pp_' + n); }; d.wrB = { L: [g('LeftArm'), g('LeftForeArm'), g('LeftHand')], R: [g('RightArm'), g('RightForeArm'), g('RightHand')], head: g('Head') }; }
     b.getWorldQuaternion(lfB); lfA.set(0, 1, 0).applyQuaternion(lfB);      /* his left */
-    if (kind === 'ball') { if (!M.ball || !M.ball.visible) return; rcC.copy(M.ball.position); rcT[0].copy(rcC).addScaledVector(lfA, RCH.BALL_W); rcT[1].copy(rcC).addScaledVector(lfA, -RCH.BALL_W); }
+    if (kind === 'hips') { const hp = P.bones.Hips; if (!hp) return; hp.getWorldPosition(rcC); const fw = rcM.set(1, 0, 0).applyQuaternion(lfB); fw.z = 0; if (fw.lengthSq() < 1e-6) return; fw.normalize();      /* 1.29: hands on the hips, elbows out */
+      rcC.z += L3D_DRIFT.HIP_UP; rcC.addScaledVector(fw, L3D_DRIFT.HIP_FW); rcT[0].copy(rcC).addScaledVector(lfA, L3D_DRIFT.HIP_W); rcT[1].copy(rcC).addScaledVector(lfA, -L3D_DRIFT.HIP_W); ik2(d.wrB.L, rcT[0], d.rcW, 1); ik2(d.wrB.R, rcT[1], d.rcW, -1); return; }
+    if (kind === 'carry') { const sp = P.bones.Spine2 || P.bones.Spine1; if (!sp) return; sp.getWorldPosition(rcC); const fw = rcM.set(1, 0, 0).applyQuaternion(lfB); fw.z = 0; if (fw.lengthSq() < 1e-6) return; fw.normalize();      /* 1.25: the QB's two-hand carry, high at the chest */
+      rcC.addScaledVector(fw, L3D_QBCARRY.OUT); rcC.z -= L3D_QBCARRY.DN; rcC.addScaledVector(lfA, -L3D_QBCARRY.SIDE); rcT[0].copy(rcC).addScaledVector(lfA, L3D_QBCARRY.W); rcT[1].copy(rcC).addScaledVector(lfA, -L3D_QBCARRY.W); }
+    else if (kind === 'ball') { if (!M.ball || !M.ball.visible) return; rcC.copy(M.ball.position); rcT[0].copy(rcC).addScaledVector(lfA, RCH.BALL_W); rcT[1].copy(rcC).addScaledVector(lfA, -RCH.BALL_W); }
     else if (kind === 'chest') { const ob = bodies[d.reachOpp], OP = ob && ob.userData.pp; if (!OP) return; const sp2 = OP.bones.Spine2 || OP.bones.Spine1; if (!sp2) return; sp2.getWorldPosition(rcC);
       (P.bones.Spine2 || P.bones.Hips).getWorldPosition(rcM); rcU.set(rcM.x - rcC.x, rcM.y - rcC.y, 0); if (rcU.lengthSq() < 1e-6) return; rcU.normalize();
-      if (L3D_HEADSLIP.ON) { const sp1 = P.bones.Spine1 || P.bones.Spine, sp2b = P.bones.Spine2; if (sp1 && sp2b) { const pr = [String(d.pid || ''), String(d.reachOpp || '')].sort().join('|'), sg = hashOf(pr) % 2 ? 1 : -1;      /* the same way for both men of the pair: facing each other, that sends their heads to opposite sides */
-          d.slipW = (d.slipW || 0) + (1 - (d.slipW || 0)) * Math.min(1, L3D_HEADSLIP.IN * (d.dtL || 0.016)); const fw = rcM.set(1, 0, 0).applyQuaternion(lfB); wrQ.setFromAxisAngle(fw, sg * L3D_HEADSLIP.ROLL * 0.5 * d.slipW * d.rcW); rotWorld(sp1, wrQ); rotWorld(sp2b, wrQ); } }
+      if (L3D_HEADSLIP.ON) { const sp1 = P.bones.Spine1 || P.bones.Spine, sp2b = P.bones.Spine2; if (sp1 && sp2b) { const pr = [String(d.pid || ''), String(d.reachOpp || '')].sort().join('|'), sg = (hashOf(pr) % 2 ? 1 : -1) * (d.rcDef ? -1 : 1);      /* 1.22: opposite turns for the two men of a pair (the report card showed the same turn sent both heads to the same side) */
+          d.slipW = (d.slipW || 0) + (1 - (d.slipW || 0)) * Math.min(1, L3D_HEADSLIP.IN * (d.dtL || 0.016)); const fw = rcM.set(1, 0, 0).applyQuaternion(lfB); wrQ.setFromAxisAngle(fw, sg * L3D_HEADSLIP.ROLL * 0.5 * d.slipW); rotWorld(sp1, wrQ); rotWorld(sp2b, wrQ); const nk = P.bones.Neck; if (nk && L3D_HEADSLIP.NECK) { wrQ.setFromAxisAngle(fw, sg * L3D_HEADSLIP.NECK * d.slipW); rotWorld(nk, wrQ); }
+          if (L3D_HEADSLIP.PITCH) { const fw2 = rcN2.set(1, 0, 0).applyQuaternion(lfB); fw2.z = 0; if (fw2.lengthSq() > 1e-6) { fw2.normalize(); const ax = rcN3.set(fw2.y, -fw2.x, 0); wrQ.setFromAxisAngle(ax, L3D_HEADSLIP.PITCH * d.slipW); rotWorld(sp1, wrQ); rotWorld(sp2b, wrQ); } } } }
       const cw = d.rcDef ? RCH.OUT_W : RCH.IN_W, cz = d.rcDef ? -RCH.OUT_UP : RCH.IN_DN;      /* 1.9 (owner's film 13:37, "don't let their arms go through each other"): both men's hands went to the same spot on each other's chests, so the forearms crossed through. The blocker's hands go inside and low (on the numbers), the defender's outside and high (on the shoulder pads) */
       rcC.addScaledVector(rcU, RCH.CHEST_OUT); rcC.z -= cz; rcT[0].copy(rcC).addScaledVector(lfA, cw); rcT[1].copy(rcC).addScaledVector(lfA, -cw); }
     if (kind === 'swim' || kind === 'rip' || kind === 'punch') { const ob = bodies[d.reachOpp], OP = ob && ob.userData.pp; if (!OP) return; const u = Math.min(1, d.ctrU || 0), sp2 = OP.bones.Spine2 || OP.bones.Spine1, hb = OP.bones.Head || sp2; if (!sp2) return;
@@ -1539,6 +1575,7 @@ const V3D = (function () {
   /* L3D 0.5: bodies that would sink into each other are nudged apart, on screen only. Blockers and their man meet chest to chest;
      the runner and his tackler at the whistle are left alone (they are meant to touch). */
   const SEP = { SAME: 1.2, OPP: 1.12, ENGAGED: 1.0, WRAP: 0.85, HEAD: 0.42, CHEST: 0.5, CHEST_K: 0.6, MAX: 1.0, IT: 5 };      /* 1.9 (owner's film 12:18:03, 'oline dline overlapping into each other'): engaged linemen 1.0 (was 0.88) of their width apart, and their chests (CHEST_K of the way from hips to helmet) at least CHEST yd apart, since two men leaning into each other met chest-deep with their hips still apart */      /* 1.4 (owner: 'two bodies shouldn't be able to go through each other'): times the pair's average width */
+  const sepMem = {};
   function fallOf(pl) { const b = bodies[pl.id]; return b && b.userData && b.userData.fall || 0; }
   function separation(state, downed) {
     const P = state.players, n = P.length, ox = new Float32Array(n), oy = new Float32Array(n), bx = new Float32Array(n), by = new Float32Array(n), wd = new Float32Array(n), out = {};
@@ -1558,6 +1595,7 @@ const V3D = (function () {
       if (a.side !== c.side && !wrap) { const k = SEP.CHEST_K, ex = dx + (hx[j] - hx[i]) * k, ey = dy + (hy[j] - hy[i]) * k, eh = Math.hypot(ex, ey); if (eh < SEP.CHEST) need = Math.max(need, SEP.CHEST - eh); }      /* 1.9: and chests */
       if (need <= 0) continue;
       let ux = dx / (dd || 1), uy = dy / (dd || 1); if (dd < 1e-4) { const h = (hashOf(String(a.id) + c.id) % 628) / 100; ux = Math.cos(h); uy = Math.sin(h); }
+      { const key = a.id + '|' + c.id, m = sepMem[key]; if (m && state.t - m.t < 0.4 && m.s === state && ux * m.ux + uy * m.uy < 0.3) { ux = m.ux; uy = m.uy; } sepMem[key] = { ux: ux, uy: uy, t: state.t, s: state }; }      /* 1.23 (report card: a LB the sim ran straight through a TE): keep pushing a pair apart the way they were last pushed, so one goes round the other instead of the push flipping as they cross */
       const push = need / 2;
       ox[i] -= ux * push; oy[i] -= uy * push; ox[j] += ux * push; oy[j] += uy * push;
     }
@@ -1634,15 +1672,27 @@ const V3D = (function () {
           if (L4 > 0.3) d.walk = { x: fx, y: fy, t0: realNow(), dur: Math.max(0.7, Math.min(L3D_WALK.TIME, Math.hypot(fx, fy) / L3D_WALK.SPEED)) };
           const hs = L3D_HUDDLE.ON ? huddleSlot(state, pl) : null;      /* 1.8 (owner: huddles): to the huddle, a moment in it, then break and walk up to the line */
           if (hs) { const hx = hs.x - pl.x, hy = hs.y - pl.y, d1 = Math.max(0.8, Math.min(L3D_HUDDLE.IN, Math.hypot(hx - fx, hy - fy) / L3D_WALK.SPEED)), d2 = Math.max(0.7, Math.min(L3D_HUDDLE.BREAK_MAX, Math.hypot(hx, hy) / L3D_HUDDLE.BREAK_SPEED)), hold = L3D_HUDDLE.IN - d1 + L3D_HUDDLE.HOLD + (hs.late || 0);      /* the whole huddle breaks together */
-            d.walk = { pts: [{ x: fx, y: fy }, { x: hx, y: hy }, { x: hx, y: hy }, { x: 0, y: 0 }], seg: [d1, hold, d2], face: hs.face, loose: !!hs.loose, t0: realNow() }; d.walk.dur = d1 + hold + d2; } } }
+            d.walk = { pts: [{ x: fx, y: fy }, { x: hx, y: hy }, { x: hx, y: hy }, { x: 0, y: 0 }], seg: [d1, hold, d2], face: hs.face, loose: !!hs.loose, t0: realNow() }; d.walk.dur = d1 + hold + d2;
+            if (L3D_DRIFT.ON) { const DR = L3D_DRIFT, sx = d.lastDrawn.x, sy = d.lastDrawn.y, hc = hashOf(Math.round(sx / DR.CELL) + ':' + Math.round(sy / DR.CELL) + pl.side + state.los), hm = hashOf(String(pl.id) + 'dr' + state.los);      /* 1.29 (NFL clips: after the whistle men linger, then drift back in loose groups, at their own pace, not on straight lines): men who ended near each other share a linger time */
+              const pace = DR.PACE0 + (hm % 100) / 100 * (DR.PACE1 - DR.PACE0), d1b = Math.min(L3D_HUDDLE.IN, d1 * pace), slack = Math.max(0, L3D_HUDDLE.IN - d1b);
+              const lin = Math.max(0.02, Math.min(slack, DR.LIN0 + ((hc % 100) / 100) * (DR.LIN1 - DR.LIN0) + (hashOf(String(pl.id) + 'lm' + state.los) % 100) / 100 * DR.LIN_ME));
+              const L1 = Math.hypot(hx - fx, hy - fy), bend = (hm % 2 ? 1 : -1) * Math.min(DR.BEND_MAX, L1 * (DR.BEND0 + (hashOf(String(pl.id) + 'bd' + state.los) % 100) / 100 * (DR.BEND1 - DR.BEND0)));
+              const ctl = L1 > 1 ? { x: (fx + hx) / 2 - (hy - fy) / L1 * bend, y: (fy + hy) / 2 + (hx - fx) / L1 * bend } : null;
+              d.walk = { pts: [{ x: fx, y: fy }, { x: fx, y: fy }, { x: hx, y: hy }, { x: hx, y: hy }, { x: 0, y: 0 }], ctl: [null, ctl, null, null], seg: [lin, d1b, Math.max(0.05, hold - lin - (d1b - d1)), d2], face: hs.face, loose: !!hs.loose, t0: realNow(), hip: hashOf(String(pl.id) + 'hip' + state.los) % 1000 < DR.HIPS * 1000, hud: 2 };
+              d.walk.dur = d.walk.seg[0] + d.walk.seg[1] + d.walk.seg[2] + d.walk.seg[3];
+              const gx = d.lastDrawn.x - pl.x, gy = d.lastDrawn.y - pl.y, G = Math.hypot(gx, gy);      /* 1.29: a man far downfield (past MAX yd) used to pop to MAX yd from his spot. Now he jogs back from where he is, straight to the line (he misses the huddle), bowed a little */
+              if (G > L3D_WALK.MAX) { const dj = Math.min(DR.FAR_T, G / DR.JOG), b2 = (hm % 2 ? 1 : -1) * Math.min(DR.BEND_MAX, G * 0.08), c2 = { x: gx / 2 - gy / G * b2, y: gy / 2 + gx / G * b2 };
+                d.walk = { pts: [{ x: gx, y: gy }, { x: gx, y: gy }, { x: 0, y: 0 }], ctl: [null, c2], seg: [Math.min(lin, 0.5), dj], loose: true, t0: realNow(), hip: false, hud: 9 }; d.walk.dur = d.walk.seg[0] + d.walk.seg[1]; } } } } }
       d.wOff = null;
       if (d.walk) { if (state.phase !== 'pre') d.walk = null; else { let k = Math.min(1, (realNow() - d.walk.t0) / 1000 / d.walk.dur); if (d.walk.h0) k = Math.min(1, d.walk.kh + (1 - d.walk.kh) * (realNow() - d.walk.h0) / 1000 / L3D_WALK.HURRY);
         if (k >= 1) d.walk = null;
-        else if (d.walk.pts) { const W = d.walk, tau = k * W.dur; let i = 0, t0s = 0; while (i < 2 && tau > t0s + W.seg[i]) { t0s += W.seg[i]; i++; }      /* along the path: to the huddle, hold, to the line */
-          const u = Math.min(1, (tau - t0s) / W.seg[i]), e = u * u * (3 - 2 * u), A = W.pts[i], B2 = W.pts[i + 1], sp2 = 6 * u * (1 - u) / W.seg[i];
-          d.wOff = { x: A.x + (B2.x - A.x) * e, y: A.y + (B2.y - A.y) * e, vx: (B2.x - A.x) * sp2, vy: (B2.y - A.y) * sp2, hud: i === 1 && !W.loose, face: i === 1 ? W.face : undefined }; }
+        else if (d.walk.pts) { const W = d.walk, tau = k * W.dur, HI = W.hud !== undefined ? W.hud : 1; let i = 0, t0s = 0; while (i < W.seg.length - 1 && tau > t0s + W.seg[i]) { t0s += W.seg[i]; i++; }      /* along the path: (linger,) to the huddle, hold, to the line */
+          const sg = Math.max(1e-3, W.seg[i]), u = Math.max(0, Math.min(1, (tau - t0s) / sg)), e = u * u * (3 - 2 * u), A = W.pts[i], B2 = W.pts[i + 1], sp2 = 6 * u * (1 - u) / sg, C = W.ctl && W.ctl[i];      /* a zero-length segment (no linger) must not divide by 0 */
+          if (C) { const a0 = (1 - e) * (1 - e), a1 = 2 * (1 - e) * e, a2 = e * e; d.wOff = { x: a0 * A.x + a1 * C.x + a2 * B2.x, y: a0 * A.y + a1 * C.y + a2 * B2.y, vx: (2 * (1 - e) * (C.x - A.x) + 2 * e * (B2.x - C.x)) * sp2, vy: (2 * (1 - e) * (C.y - A.y) + 2 * e * (B2.y - C.y)) * sp2 }; }
+          else d.wOff = { x: A.x + (B2.x - A.x) * e, y: A.y + (B2.y - A.y) * e, vx: (B2.x - A.x) * sp2, vy: (B2.y - A.y) * sp2 };
+          d.wOff.hud = i === HI && !W.loose; d.wOff.face = i === HI ? W.face : undefined; d.wOff.hip = !!W.hip && i < HI + (W.loose ? 1 : 0); d.wOff.lin = HI === 2 && i === 0; }
         else { const e2 = 1 - (k * k * (3 - 2 * k)); d.wOff = { x: d.walk.x * e2, y: d.walk.y * e2, vx: -d.walk.x * 6 * k * (1 - k) / d.walk.dur, vy: -d.walk.y * 6 * k * (1 - k) / d.walk.dur }; } } }
-      let wo = d.wOff || { x: 0, y: 0 };
+      let wo = d.wOff || { x: 0, y: 0 }; if (!isFinite(wo.x) || !isFinite(wo.y)) { wo = { x: 0, y: 0 }; d.wOff = null; d.walk = null; }      /* 1.29: never let a bad walk number lose a body */
       { /* 1.7 (lab v0.83): at the whistle the sim can move a man in one step (the tackled runner falls forward up to 0.6 yd). Glide there over 0.35 s instead of popping */
         if (d.lpS === state && d.lpx !== undefined && state.phase === 'dead') { const jx = pl.x - d.lpx, jy = pl.y - d.lpy, jl = Math.hypot(jx, jy); if (jl > 0.2 && jl < 2.5) { const o2 = d.jmp ? jmpOff(d.jmp) : { x: 0, y: 0 }; d.jmp = { x: o2.x - jx, y: o2.y - jy, dx: jx, dy: jy, t0: realNow() }; } }
         d.lpx = pl.x; d.lpy = pl.y; d.lpS = state;
@@ -1660,6 +1710,7 @@ const V3D = (function () {
       if (dvF !== null) want = -dvF;      /* after the whistle: face the way he drifts */
       if (d.wOff && Math.hypot(d.wOff.vx, d.wOff.vy) > 0.6) want = -Math.atan2(d.wOff.vy, d.wOff.vx);
       else if (d.wOff && d.wOff.face !== undefined) want = -d.wOff.face;      /* in the huddle: facing its middle */      /* 1.5: walking into the formation: face the way he walks (he turns to the line as he arrives) */
+      if (d.wOff && d.wOff.lin && d.yaw !== undefined) want = d.yaw;      /* 1.29: lingering where the play ended: he keeps facing the way he was */
       if (live && sp > 2 && typeof fc !== 'number') want = -Math.atan2(pl.vy, pl.vx);
       let fcB = fc;
       if (L3D_COVER.ON && live && pl.side === 'def' && (pl.pos === 'LB' || pl.pos === 'DB') && pl.mode === 'cover' && (state.ball.state === 'held' || state.ball.state === 'snap') && ev.throwT === null && !state.run
@@ -1691,6 +1742,7 @@ const V3D = (function () {
         }
       }
       if (live && pl.side === 'off' && !state.run && (pl.pos === 'OL' || pl.mode === 'pblock') && (state.ball.state === 'held' || state.ball.state === 'snap')) { const o3 = angDiff(want, 0); if (Math.abs(o3) > L3D_BLKFACE.LIM_PASS) want = Math.sign(o3) * L3D_BLKFACE.LIM_PASS; }      /* 1.12 (owner's film 18:23, "spinning olineman"): in pass protection he sets back facing the rush; he never turns to face the way he retreats */
+      if (d.tkFace && !live && realNow() - d.tkFace.t < 150) { want = d.tkFace.a; turnK = 10; }
       if (state !== lastState) d.yaw = want; else { let st = angDiff(want, d.yaw) * Math.min(1, turnK * dt); if (live && pl !== qb && L3D_TURNCAP.ON && sp < L3D_TURNCAP.SLOW) { const mx = L3D_TURNCAP.RATE * dt; st = Math.max(-mx, Math.min(mx, st)); } d.yaw += st; }      /* 1.10 (report card: 20 spins of more than 190 degrees in 0.6 s): a slow man turns at most TURNCAP.RATE rad/s, so turning round to chase reads as a turn, not a spin */
       b.rotation.z = d.yaw;
       /* run cycle: the phase moves with the ground covered, so feet do not slide */
@@ -1746,12 +1798,12 @@ const V3D = (function () {
       /* falling: tackled players go down and lie there */
       /* the wrap-and-fall, different every time: the runner goes down the way he was hit, the tackler goes down with him about half the time, a beat later; speed, angle and twist vary */
       const rnd = function (k) { const x = Math.sin((hashOf(String(pl.id)) % 997) * 12.9898 + ev.seed * 78.233 + k * 37.7) * 43758.5453; return x - Math.floor(x); };
-      let down = typeof pl.act === 'string' && state.phase === 'dead' ? (pl.act === 'down' || (pl.act === 'tackle' && (rnd(1) < 0.5 || ev.pile))) : isDown(pl, state);
+      let down = typeof pl.act === 'string' && state.phase === 'dead' ? (pl.act === 'down' || (pl.act === 'tackle' && (rnd(1) < L3D_TKLAND.DOWN || ev.pile))) : isDown(pl, state);
       if (down && pl.act === 'tackle') { if (d.tkDown === undefined) d.tkDown = realNow(); if (!ev.pile && (realNow() - d.tkDown) / 1000 > 1.3 + rnd(9) * 0.7) down = false; } else if (state.phase !== 'dead') d.tkDown = undefined;      /* the tackler pops back up, unless he is in the pile */
       if (d.model && !set.physics && pl.act === 'down' && (MOD.mark.roll || (MOD.mark.down && MOD.mark.getup))) down = false;      /* the clips do the fall and the get-up */
       if (down && pl.act === 'tackle') { if (d.dly === undefined) d.dly = 0.1 + rnd(2) * 0.25; d.dly -= dt; if (d.dly > 0) down = false; } else if (!down) d.dly = undefined;
       if (down && pl.act === 'tackle' && d.model && !set.physics && L3D_MOCAP_UP && MOD.mark.fallF && MOD.mark.upF) {      /* 1.8 (owner's film 10:54, "the push freeze tackle"): the tackler going down with the runner played the old whole-body tip-over, which left him lying stiff in the air beside the runner. Now he lunges down onto his hands and chest (capture) and gets up */
-        if (!ev.dives[pl.id]) { const r0 = downed || byId[state.ball.carrier]; setDive(pl.id, r0 ? { x: r0.x, y: r0.y } : null, !!ev.pile, 'lunge'); }
+        if (!ev.dives[pl.id]) { const r0 = downed || byId[state.ball.carrier]; setDive(pl.id, r0 ? { x: r0.x, y: r0.y } : null, !!ev.pile, 'lunge'); if (r0 && L3D_TKLAND.ON) ev.dives[pl.id].rid = r0.id; }
         down = false; }
       if (live) d.lastV = { x: pl.vx || 0, y: pl.vy || 0 };
       if (state !== lastState && d.rag) endRag(d);
@@ -1780,7 +1832,8 @@ const V3D = (function () {
       d.roll = (d.roll || 0) + (Math.max(-rmax, Math.min(rmax, lat * (pl.act === 'juke' ? 0.09 : 0.035))) - (d.roll || 0)) * Math.min(1, 10 * dt); if (d.fallDir === undefined && !d.rag) { d.body.rotation.set(d.roll * (1 - d.fall), d.fall * Math.PI / 2 * 0.97, 0); }
       /* 0.96 (lab v0.62 act 'hit'): the QB hit as he throws: knocked back and off line, away from the man who hit him; it eases off after */
       const cH = ev.cont && ev.cont[pl.id], cOn = !!(cH && live && state.t - cH.t < 0.32 && byId[cH.by]), cK = cOn ? (cH.ang === 'head-on' ? 0.85 : cH.ang === 'side' ? 0.7 : 0.55) : 0;      /* 1.3: the runner's jolt at contact (lab v0.65 CONTACT angle) */
-      if (cOn && !(pl.act === 'hit')) { const h = byId[cH.by], hx = pl.x - h.x, hy = pl.y - h.y, hl = Math.hypot(hx, hy) || 1; d.hitDir = { x: hx / hl, y: hy / hl }; }
+      if (cOn && !(pl.act === 'hit') && d.hitDirT !== cH.t) { const h = byId[cH.by], hx = pl.x - h.x, hy = pl.y - h.y, hl = Math.hypot(hx, hy) || 1; d.hitTgt = { x: hx / hl, y: hy / hl }; d.hitDirT = cH.t; if (!d.hitDir || (d.hitK || 0) < 0.05) d.hitDir = { x: d.hitTgt.x, y: d.hitTgt.y }; }
+      if (d.hitTgt && d.hitDir && pl.act !== 'hit') { const k = Math.min(1, 5 * dt), nx = d.hitDir.x + (d.hitTgt.x - d.hitDir.x) * k, ny = d.hitDir.y + (d.hitTgt.y - d.hitDir.y) * k, nl = Math.hypot(nx, ny); if (nl > 0.2) d.hitDir = { x: nx / nl, y: ny / nl }; else d.hitDir = { x: d.hitTgt.x, y: d.hitTgt.y }; }      /* 1.23: a second hit from the other side turns the jolt round over a fraction of a second (it flipped in one frame: a 0.5 yd hip pop) */      /* 1.23 (report card: 3 runners' hips jumped 0.5 yd in a frame): the jolt's direction is taken once, at the contact (it was re-aimed every frame, and flipped as the tackler went by) */
       { const mt = ev.mt && ev.mt[pl.id], cue = cH && cH.t !== d.stCt ? cH.t : mt !== undefined && mt !== d.stMt ? mt : null; if (cH) d.stCt = cH.t; if (mt !== undefined) d.stMt = mt;      /* 1.7: a runner hit (CONTACT) or slipping a tackle (MISSED_TACKLE) stumbles: arms out, chest pitched, then catches himself */
         if (cue !== null && pl.id === carrierId && (d.st0 === undefined || state.t - d.st0 > 1.2)) d.st0 = cue;
         d.stT = d.st0 !== undefined && live && pl.id === carrierId && pl.act !== 'down' && state.t - d.st0 < 0.95 ? 0.25 + (state.t - d.st0) * 1.05 : null;
@@ -1794,7 +1847,7 @@ const V3D = (function () {
             if (pT && ej < pT + L3D_MOVES.CUT_T) d.jkFull = { role: left ? 'jkL' : 'jkR', time: ej < pT ? L3D_MOVES.PLANT_A + ej / pT * (L3D_MOVES.PLANT_B - L3D_MOVES.PLANT_A) : L3D_MOVES.PLANT_B + (ej - pT) / L3D_MOVES.CUT_T * (L3D_MOVES.CUT_B - L3D_MOVES.PLANT_B) };      /* lab v0.90 (#280): the whole body, legs too: the plant foot goes down over the sim's plant beat, then the push off and the cut */
             else { d.ovRole = left ? 'jkLU' : 'jkRU'; d.ovT = 0.2 + ej * 1.7; } } } }
       const hT2 = pl.act === 'hit' ? 1 : cK; d.hitK = (d.hitK || 0) + (hT2 - (d.hitK || 0)) * Math.min(1, (hT2 > 0 ? 14 : 2.5) * dt);
-      if (pl.act === 'hit' && pl.hitBy !== undefined && byId[pl.hitBy]) { const h = byId[pl.hitBy], hx = pl.x - h.x, hy = pl.y - h.y, hl = Math.hypot(hx, hy) || 1; d.hitDir = { x: hx / hl, y: hy / hl }; }
+      if (pl.act === 'hit' && pl.hitBy !== undefined && byId[pl.hitBy]) { const h = byId[pl.hitBy], hx = pl.x - h.x, hy = pl.y - h.y, hl = Math.hypot(hx, hy) || 1, o = d.hitDir, k = o && d.hitK > 0.05 ? Math.min(1, 4 * dt) : 1, nx = o ? o.x + (hx / hl - o.x) * k : hx / hl, ny = o ? o.y + (hy / hl - o.y) * k : hy / hl, nl = Math.hypot(nx, ny) || 1; d.hitDir = { x: nx / nl, y: ny / nl }; }      /* 1.23: and turns slowly while he is being hit */
       if (d.hitK > 0.02 && d.hitDir && d.fallDir === undefined && !d.rag) {
         const wx = d.hitDir.x, wy = -d.hitDir.y, c = Math.cos(-d.yaw), s2 = Math.sin(-d.yaw), lx2 = wx * c - wy * s2, ly2 = wx * s2 + wy * c;      /* the push, in his own frame (x forward, y to his left) */
         d.body.rotation.y += lx2 * 0.38 * d.hitK; d.body.rotation.x += -ly2 * 0.32 * d.hitK;
@@ -1855,7 +1908,14 @@ const V3D = (function () {
           if (e2 < lgF) want = { role: 'fallF', time: e2 * L3D_LUNGE.FALL };
           else if (dv.stay && !live) want = { role: 'upF', time: Math.min(M2.upF.dur - 0.05, (e2 - lgF) * 0.3) };      /* down on the ground after the whistle: stirs and slowly gets up */
           else want = { role: 'upF', time: Math.min(M2.upF.dur - 0.05, L3D_LUNGE.UP_FROM + (e2 - lgF) * L3D_LUNGE.UP) };
-          if (e2 > (live ? 0.3 : 0.08) && !d.pin) d.pin = d.lastDrawn && d.lastDrawn.st === state ? { x: d.lastDrawn.x, y: d.lastDrawn.y } : { x: pl.x, y: pl.y };      /* where he hit the grass. 1.9 (owner's film 13:32:23, "defender sliding on ground after tackle"): after the whistle he is pinned almost at once, at the spot where he is DRAWN, so the drift and the wrap pull can't slide him along the grass */
+          if (e2 > (live ? 0.3 : 0.08) && !d.pin) d.pin = d.lastDrawn && d.lastDrawn.st === state ? { x: d.lastDrawn.x, y: d.lastDrawn.y } : { x: pl.x, y: pl.y };
+          if (dv.rid !== undefined && bodies[dv.rid] && e2 < lgF + L3D_TKLAND.T_AFTER) {      /* 1.28 (NFL clips: the tackler lands on the runner, the two in a tangle): he faces the runner's hips, and while he falls his spot eases to where his chest lands across them */
+            const rd = bodies[dv.rid].userData, rp = rd.lastDrawn, ho = rd.hipOff || { x: 0, y: 0 };
+            if (rp) { const hx = rp.x + ho.x, hy = rp.y + ho.y, me = d.lastDrawn || { x: pl.x, y: pl.y }; let ux = me.x - hx, uy = me.y - hy; const ul = Math.hypot(ux, uy);
+              if (ul > 0.05) { ux /= ul; uy /= ul; if (dv.tkU === undefined) dv.tkU = { x: ux, y: uy }; ux = dv.tkU.x; uy = dv.tkU.y;
+                d.tkFace = { a: -Math.atan2(-uy, -ux), t: realNow() };
+                if (d.pin) { const gx = hx + ux * L3D_TKLAND.REACH - d.pin.x, gy = hy + uy * L3D_TKLAND.REACH - d.pin.y, gl = Math.hypot(gx, gy), mv = Math.min(gl, L3D_TKLAND.V * dt); if (gl > 1e-3 && gl < L3D_TKLAND.MAX) d.pin = { x: d.pin.x + gx / gl * mv, y: d.pin.y + gy / gl * mv }; } } } }
+                /* where he hit the grass. 1.9 (owner's film 13:32:23, "defender sliding on ground after tackle"): after the whistle he is pinned almost at once, at the spot where he is DRAWN, so the drift and the wrap pull can't slide him along the grass */
         } else if (dv && M2.dive && !LG && (rt - dv.t < 2.2 || (dv.stay && !live))) {      /* 1.3: on a loose ball he stays down on it */      /* a dive at a ball just out of reach (overthrown or low), or the defender breaking it up */
           if (d.dvM === undefined) { const B2 = dv.at || state.ball, a = Math.atan2(B2.y - pl.y, B2.x - pl.x) - Math.atan2(Math.sin(-d.yaw), Math.cos(-d.yaw)); d.dvM = (Math.sin(a) > 0) !== (MOD.diveDir > 0); }
           want = { role: d.dvM ? 'diveM' : 'dive', time: Math.min(MOD.mark.dive.dur - 0.05, 0.45 + (rt - dv.t) * 1.0) };
@@ -1868,10 +1928,13 @@ const V3D = (function () {
         let wantUp = null;
         { /* 1.7 (owner: "make receivers catch with 2 hands instead of 1, usually" / "make blockers arms not go through each other"): where the hands go, set here, drawn by handReach() */
           d.reachK = null; d.gndBall = false;
+          if (window.__forceHips === pl.id) d.reachK = 'hips';      /* test hook (pictures) */
+          if (L3D_DRIFT.ON && state.phase === 'pre' && d.wOff && d.wOff.hip && !d.wOff.hud) d.reachK = 'hips';      /* 1.29: some walk back (or stand in a loose huddle) with hands on hips */
           const LT = evLab() && evLab().lastThrow, deepB = L3D_RUNCATCH.ON && LT && LT.x - state.los > L3D_RUNCATCH.DEEP;      /* 1.14: a deep ball */
           if (L3D_GROUND_HAND && state.phase === 'pre' && !d.wOff && pl.side === 'off' && (pl.pos === 'OL' || pl.pos === 'TE') || (L3D_GROUND_HAND && state.phase === 'pre' && !d.wOff && pl.pos === 'DL')) { d.reachK = 'ground'; d.gndBall = pl.id === ev.centerId; }
           if (live && ballAir && (ev.throwTo === pl.id || pl.act === 'catch') && (Math.hypot(state.ball.x - pl.x, state.ball.y - pl.y) < (deepB ? L3D_RUNCATCH.YD : 6) || (ev.throwFl && state.t - ev.throwT > ev.throwFl - (deepB ? L3D_RUNCATCH.T : 0.55))) && (!L3D_JUMPCATCH || hashOf(String(pl.id) + (ev.throwT || 0)) % 12)) d.reachK = 'ball';      /* both hands to the ball for its last half second, or its last 6 yd (about 1 in 12 keeps the clip's one-hand reach) */
           if (d.catch0 !== undefined && T0 - d.catch0 < 0.22 && pl.id === carrierId && d.reachK0 === 'ball') d.reachK = 'ball';      /* and on it as it arrives */
+          if (L3D_QBCARRY.ON && !d.reachK && live && pl.pos === 'QB' && pl.side === 'off' && state.ball.state === 'held' && !state.run && (ev.throwT === null || ev.throwT === undefined) && pl.act !== 'pump' && pl.act !== 'throw' && !(state.qb && state.t < state.qb.pump) && (d.rsF !== undefined ? d.rsF : sp) < L3D_QBCARRY.MAX_SP) d.reachK = 'carry';      /* 1.25 (film study: the QB carried the ball low at his hip in one hand on every drop): both hands on it, high at the chest, until the throw starts or he runs */
           d.rcDef = pl.side === 'def'; d.pid = pl.id;      /* 1.9: which hands go inside (see handReach 'chest') */
           if (blocking) { let ob = null, bd2 = 1.6; state.players.forEach(function (o) { if (o.side !== pl.side) { const dd = Math.hypot(o.x - pl.x, o.y - pl.y); if (dd < bd2 && Math.cos(Math.atan2(o.y - pl.y, o.x - pl.x) + d.yaw) > 0.3) { bd2 = dd; ob = o; } } }); if (ob && bodies[ob.id]) { d.reachK = 'chest'; d.reachOpp = ob.id; } }      /* hands on the chest of the man in front of him */
           if (d.stiff) { d.reachK = 'stiff'; d.reachOpp = d.stiff.at; }
@@ -1952,7 +2015,7 @@ const V3D = (function () {
         if (d.jkFull && M2[d.jkFull.role]) want = d.jkFull;
         if (dbgPose && (!dbgPose.id || dbgPose.id === pl.id)) { if (dbgPose.ov) { d.ovRole = dbgPose.ov; d.ovT = dbgPose.time; } else want = { role: dbgPose.role, time: dbgPose.time }; }      /* test hook: V3D.pose({role, time, id}) shows one clip frame */
         modelStep(b, Math.max(live || d.dv || d.wOff ? d.rs : 0, Math.abs(d.yawR || 0) > 1.8 && !want ? 0.7 : 0), dt, back, want, wantUp, { fwd: fwdV, lat: lat, def: pl.side === 'def' && (pl.pos === 'DB' || pl.pos === 'LB'), tuck: tuck, qb: pl === qb, scr: pl === qb && live && state.ball.state === 'held' });
-        if (b.userData.pp) { syncPlayer(b); life(b, dt, hashOf(String(pl.id))); lean(b, dt); if (L3D_LOW.ON) crouch(b, dt, lowFor(pl, d, want, live, carrierId, blocking, state)); groundLock(b, dt); footLock(b, dt); armWrap(b, dt); if (!d.wrapR) handReach(b, dt); }      /* 0.8: the player model takes the pose; 1.4: never through the grass */
+        if (b.userData.pp) { syncPlayer(b); life(b, dt, hashOf(String(pl.id))); lean(b, dt); if (L3D_LOW.ON) crouch(b, dt, lowFor(pl, d, want, live, carrierId, blocking, state)); if (L3D_STRIDE.ON) legStraight(b, dt, !want && !blocking && !d.wrapR && !d.dv && !d.pin && !(d.fall > 0.1)); groundLock(b, dt); footLock(b, dt); armWrap(b, dt); if (!d.wrapR) handReach(b, dt); }      /* 0.8: the player model takes the pose; 1.4: never through the grass */
       }
       else { d.head.rotation.z = d.headYaw * 0.75; d.torso.rotation.z = (pl.pos === 'QB' ? d.headYaw * 0.3 : 0) + d.j.tw; }
       d.qbLook = pl.pos === 'QB' && pl.side === 'off' ? { x: lx, y: ly } : null;
@@ -2199,6 +2262,56 @@ const V3D = (function () {
     phoneF.style.display = S.camView === 'side' ? 'block' : 'none'; phoneF.style.left = (x3 - 6 - (phoneS ? 66 : 0) - 50) + 'px';
   }
 
+  /* 1.30 (bulletin #316, phone speed test): a small frame-rate box on the phone page. Tap it for RESULTS: one row per minute, the setup, a LOW / HIGH switch, COPY, RESET, HIDE, CLOSE.
+     Counts only visible frames, from FPSBOX.WARM s after the first drawn frame. The text updates at most twice a second. */
+  const FPSBOX = { ON: true, WARM: 5, SLOW_MS: 33, GAP_MS: 1000 };
+  const FB = { el: null, panel: null, first: 0, last: 0, hidden: false, txtT: 0, blocks: [], cur: null, loadS: 0, gpu: '' };
+  function fbNewBlock() { FB.cur = { mode: set.quality, view: '', start: new Date().toISOString().slice(11, 19), frames: 0, time: 0, slow: 0, rows: [] }; FB.blocks.push(FB.cur); }
+  function fbRow(B) { const m = Math.floor(B.time / 60); while (B.rows.length <= m) B.rows.push({ frames: 0, time: 0, slow: 0, max: 0, side: 0, behind: 0 }); return B.rows[m]; }
+  function fbView() { const S = window.__lab && __lab.settings && __lab.settings(); return S && S.camView === 'side' ? 'SIDE' : 'BEHIND'; }
+  function fbText() {
+    const L = []; const lab = typeof PC_VERSION !== 'undefined' ? PC_VERSION : '?';
+    L.push('PIXEL PIGSKIN 3D PHONE SPEED TEST'); L.push('L3D ' + L3D_VERSION + '  lab ' + lab + '  ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
+    L.push('screen ' + window.innerWidth + 'x' + window.innerHeight + '  pixel ratio ' + (window.devicePixelRatio || 1) + '  drawn at ' + (R ? R.getPixelRatio() : '?') + '  gpu ' + (FB.gpu || 'not given'));
+    L.push('load to first frame with players ' + FB.loadS.toFixed(1) + ' s (from opening the page)  ' + navigator.userAgent);
+    FB.blocks.forEach(function (B, i) { if (!B.frames) return;
+      L.push(''); L.push('SET ' + (i + 1) + ': ' + B.mode + '  started ' + B.start + ' UTC  avg ' + (B.frames / B.time).toFixed(1) + ' FPS  over ' + FPSBOX.SLOW_MS + ' ms ' + (100 * B.slow / B.frames).toFixed(1) + '%  ' + (B.time / 60).toFixed(1) + ' min');
+      L.push('min  avgFPS  slowest_ms  over33%  side/behind_s');
+      B.rows.forEach(function (r, m) { if (!r.frames) return; L.push(String(m + 1).padStart(3) + '  ' + (r.frames / r.time).toFixed(1).padStart(6) + '  ' + String(Math.round(r.max)).padStart(10) + '  ' + (100 * r.slow / r.frames).toFixed(1).padStart(7) + '  ' + Math.round(r.side) + '/' + Math.round(r.behind)); }); });
+    return L.join('\n');
+  }
+  function fbBtn(t, f) { const b = document.createElement('button'); b.textContent = t; b.style.cssText = 'font:bold 12px monospace;margin:4px 4px 0 0;padding:6px 9px;background:#28406e;color:#fff;border:1px solid #dfe8ff;border-radius:3px'; b.addEventListener('click', function (e) { e.stopPropagation(); f(b); }); return b; }
+  function fbStop(el) { ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click'].forEach(function (k) { el.addEventListener(k, function (e) { e.stopPropagation(); }); }); }
+  function fbPanel() {
+    if (FB.panel) { FB.panel.remove(); FB.panel = null; return; }
+    const P = document.createElement('div'); P.style.cssText = 'position:fixed;left:6px;right:6px;top:38px;bottom:8px;z-index:60;background:rgba(10,16,32,0.94);color:#e8eefc;font:11px monospace;padding:8px;overflow:auto;border:1px solid #7f95c8;border-radius:4px'; fbStop(P);
+    const pre = document.createElement('pre'); pre.style.cssText = 'margin:0 0 4px 0;white-space:pre-wrap;font:11px monospace'; pre.textContent = fbText();
+    const bar = document.createElement('div');
+    bar.appendChild(fbBtn(set.quality === 'HIGH' ? 'SWITCH TO LOW' : 'SWITCH TO HIGH', function (b) { set.quality = set.quality === 'HIGH' ? 'LOW' : 'HIGH'; set.shadows = set.quality === 'HIGH'; fbNewBlock(); b.textContent = set.quality === 'HIGH' ? 'SWITCH TO LOW' : 'SWITCH TO HIGH'; pre.textContent = fbText(); }));
+    bar.appendChild(fbBtn('COPY', function (b) { const t = fbText(); window.__fbCopied = t; const ok = function () { b.textContent = 'COPIED'; setTimeout(function () { b.textContent = 'COPY'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function () { fbCopyOld(t); ok(); }); else { fbCopyOld(t); ok(); } }));
+    bar.appendChild(fbBtn('RESET', function () { FB.blocks = []; fbNewBlock(); pre.textContent = fbText(); }));
+    bar.appendChild(fbBtn('HIDE', function () { FB.hidden = true; if (FB.el) FB.el.style.display = 'none'; fbPanel(); }));
+    bar.appendChild(fbBtn('CLOSE', function () { fbPanel(); }));
+    P.appendChild(bar); P.appendChild(pre); document.body.appendChild(P); FB.panel = P;
+  }
+  function fbCopyOld(t) { try { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;left:-999px;top:0'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } catch (e) {} }
+  function fpsBox(now) {
+    if (!FB.first) { if (!MOD.ready) return; FB.first = now; FB.loadS = now / 1000; fbNewBlock();      /* the first frame with the players' models loaded */
+      try { const gl = R.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); FB.gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (e) {}
+      const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:4px;bottom:14px;z-index:50;padding:1px 4px;background:rgba(10,16,32,0.72);color:#fff;font:bold 10px/13px monospace;border:1px solid rgba(223,232,255,0.6);border-radius:3px;cursor:pointer;white-space:pre';
+      fbStop(d); d.addEventListener('click', function (e) { e.stopPropagation(); fbPanel(); }); d.textContent = '-- FPS'; document.body.appendChild(d); FB.el = d; }
+    const dt = FB.last ? now - FB.last : 0; FB.last = now;
+    if (FB.cur && FB.cur.mode !== set.quality) fbNewBlock();
+    if (!document.hidden && dt > 0 && dt < FPSBOX.GAP_MS && now - FB.first > FPSBOX.WARM * 1000) {
+      const B = FB.cur, r = fbRow(B); B.frames++; B.time += dt / 1000; r.frames++; r.time += dt / 1000; if (dt > FPSBOX.SLOW_MS) { B.slow++; r.slow++; } if (dt > r.max) r.max = dt;
+      if (fbView() === 'SIDE') r.side += dt / 1000; else r.behind += dt / 1000; }
+    if (FB.el && !FB.hidden && now - FB.txtT > 500) { FB.txtT = now; const B = FB.cur;
+      FB.el.textContent = fps.val + ' FPS  ' + set.quality + '\n' + (B && B.frames ? 'avg ' + (B.frames / B.time).toFixed(0) + ' slow ' + (100 * B.slow / B.frames).toFixed(0) + '% ' + (B.time / 60).toFixed(1) + 'm' : 'warming up');
+      if (FB.panel) { const pre = FB.panel.querySelector('pre'); if (pre) pre.textContent = fbText(); } }
+  }
+  window.L3D_FPS = { text: fbText, open: fbPanel };      /* test hook */
+
   /* ---------------- the replacement for drawWorld ---------------- */
   const orig = typeof drawWorld === 'function' ? drawWorld : null;
   function draw(ctx, cam, state, opt) {
@@ -2208,7 +2321,7 @@ const V3D = (function () {
     fps.n++; if (now - fps.t0 >= 500) { fps.val = Math.round(fps.n * 1000 / (now - fps.t0)); fps.n = 0; fps.t0 = now; }
     if (lastNowP && now - lastNowP > PERF_LOG.MS && !document.hidden) { PERF_LOG.list.push({ at: new Date().toISOString().slice(11, 19), ms: Math.round(now - lastNowP), ph: state.phase, t: +(state.t || 0).toFixed(2), calls: R ? R.info.render.calls : 0, bodies: Object.keys(bodies).length, replay: !!(window.RP3D && RP3D.state.on) }); if (PERF_LOG.list.length > PERF_LOG.N) PERF_LOG.list.shift(); }
     lastNowP = now;      /* 1.9 (owner: frame rate into the 40s): the slow frames (over PERF_LOG.MS ms) are kept, and a replay mark (M) saves them with the film */
-    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) { phoneLink(state); phoneFit(); }
+    const lab = window.__lab, S = lab && lab.settings(); labCam = cam; if (lab) camHook(lab); if (PHONE) { phoneLink(state); phoneFit(); if (FPSBOX.ON) fpsBox(now); }
     /* L3D 0.2: two 3D views. The lab's own view setting picks them, so its stick directions follow: SIDE = the TV sideline view, BEHIND = behind the QB.
        RB / V steps through the lab's list (SIDE, BEHIND, ISO, FREE); ISO and FREE have no 3D view, so they jump on to the other 3D view. The page opens BEHIND. */
     if (S) {
@@ -2273,7 +2386,11 @@ const V3D = (function () {
   function jmpOff(j) { const k = Math.min(1, (realNow() - j.t0) / 350), e = 1 - k * k * (3 - 2 * k); return { x: j.x * e, y: j.y * e }; }      /* 1.6 (owner: "they should already be back on the line after a replay"): set when an instant replay closes; the next play's players start on their spots */
   return { clipFeet: function (role) { const c = MOD.foot[role]; if (!c) return null; const m = T.SkeletonUtils.clone(MOD.gltf.scene), mx = new T.AnimationMixer(m); mx.clipAction(c).play(); const L = bone(m, 'LeftToeBase'), Rb = bone(m, 'RightToeBase'), H = bone(m, 'Hips'), v = new T.Vector3(), out = [];
       for (let t = 0; t <= c.duration; t += 1 / 30) { mx.setTime(t); m.updateMatrixWorld(true); const l = L.getWorldPosition(new T.Vector3()), r = Rb.getWorldPosition(new T.Vector3()), h = H.getWorldPosition(new T.Vector3()); out.push([+t.toFixed(2), +l.x.toFixed(2), +l.y.toFixed(2), +l.z.toFixed(2), +r.x.toFixed(2), +r.y.toFixed(2), +r.z.toFixed(2), +h.x.toFixed(2), +h.y.toFixed(2), +h.z.toFixed(2)]); } return out; },
-    pose: function (o) { dbgPose = o; }, gest: function (o) { dbgGest = o; }, roles: function (ids) { const r = {}; (ids || Object.keys(bodies)).forEach(function (id) { const d = bodies[id] && bodies[id].userData; if (d) r[id] = { one: d.oneRole, w: +(d.oneW || 0).toFixed(2), tk: +(d.tuckW || 0).toFixed(2), rs: +(d.rs || 0).toFixed(1), wrap: d.wrapR || null, pin: !!d.pin, fall: d.fall || 0, rag: !!d.rag, z: +bodies[id].position.z.toFixed(2) }; }); return r; }, yaws: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.yaw !== undefined) r[id] = +d.yaw.toFixed(3); } return r; }, ctr: function (id, move) { ev.ctr = ev.ctr || {}; const st = window.__lab && __lab.sim.state; ev.ctr[id] = { t: st ? st.t : 0, move: move || 'speed' }; }, sig: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.gsW > 0.3 && d.gsLast) r[id] = d.gsLast.kind; } return r; }, noWalk: function () { noWalk = true; Object.keys(bodies).forEach(function (k) { const d = bodies[k].userData; if (d) { d.walk = null; d.wOff = null; } }); }, walking: walking, dbgWalk: dbgWalk, hurry: hurry, setEvents: function (o) { evSrc = o; }, camera: function () { return camera; }, geoCache: geoCache, camAt: function (o) { camOverride = o; }, perf: function () { return PERF_LOG.list.slice(); }, camTest: function (o) { camTest = o; }, flags: function () { return { cur: FLAGS.cur.slice(), prev: FLAGS.prev.slice() }; }, qa: function () {      /* 1.10: the motion report's sample: per body [id, root x, root y, yaw, hips x,y,z, head x,y,z, lowest foot z, clip, clip weight, loco, leg speed, on-screen speed, pinned] */
+    pose: function (o) { dbgPose = o; }, gest: function (o) { dbgGest = o; }, roles: function (ids) { const r = {}; (ids || Object.keys(bodies)).forEach(function (id) { const d = bodies[id] && bodies[id].userData; if (d) r[id] = { one: d.oneRole, w: +(d.oneW || 0).toFixed(2), tk: +(d.tuckW || 0).toFixed(2), rs: +(d.rs || 0).toFixed(1), wrap: d.wrapR || null, pin: !!d.pin, fall: d.fall || 0, rag: !!d.rag, z: +bodies[id].position.z.toFixed(2), hk: +(d.hitK || 0).toFixed(2), hoff: +(d.hitOff || 0).toFixed(2), brx: d.body ? +d.body.rotation.x.toFixed(2) : null, bry: d.body ? +d.body.rotation.y.toFixed(2) : null, jmp: d.jmp ? 1 : 0, ov: d.ovRole || null }; }); return r; }, yaws: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.yaw !== undefined) r[id] = +d.yaw.toFixed(3); } return r; }, ctr: function (id, move) { ev.ctr = ev.ctr || {}; const st = window.__lab && __lab.sim.state; ev.ctr[id] = { t: st ? st.t : 0, move: move || 'speed' }; }, sig: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.gsW > 0.3 && d.gsLast) r[id] = d.gsLast.kind; } return r; }, noWalk: function () { noWalk = true; Object.keys(bodies).forEach(function (k) { const d = bodies[k].userData; if (d) { d.walk = null; d.wOff = null; } }); }, walking: walking, dbgWalk: dbgWalk, hurry: hurry, setEvents: function (o) { evSrc = o; }, camera: function () { return camera; }, geoCache: geoCache, camAt: function (o) { camOverride = o; }, perf: function () { return PERF_LOG.list.slice(); }, camTest: function (o) { camTest = o; }, flags: function () { return { cur: FLAGS.cur.slice(), prev: FLAGS.prev.slice() }; }, kp: function () {      /* 1.25 test hook (video measuring): per body the drawn joints in world yards, z up: head, L/R shoulder, elbow, wrist, hip, knee, ankle */
+      const r = {}, v = new THREE.Vector3(), N = ['Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
+      for (const id in bodies) { const bd = bodies[id], P = bd.userData && bd.userData.pp; if (!P || !bd.visible) continue; bd.updateMatrixWorld(true); const o = [];
+        for (let i = 0; i < N.length; i++) { const bn = P.bones[N[i]]; if (!bn) { o.push(null); continue; } bn.getWorldPosition(v); o.push([+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]); }
+        r[id] = o; } return r; }, qa: function () {      /* 1.10: the motion report's sample: per body [id, root x, root y, yaw, hips x,y,z, head x,y,z, lowest foot z, clip, clip weight, loco, leg speed, on-screen speed, pinned] */
       const out = [], v = new T.Vector3();
       for (const id in bodies) { const b = bodies[id], d = b.userData; if (!b.visible || !d.pp) continue; const B = d.pp.bones; if (!B || !B.Hips) continue;
         B.Hips.getWorldPosition(v); const h = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; let hd = h; if (B.Head) { B.Head.getWorldPosition(v); hd = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; }

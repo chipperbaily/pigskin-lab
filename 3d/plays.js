@@ -104,7 +104,8 @@ const RUN_NAMES = {}; RUN_IDS.forEach(function (id) { RUN_NAMES[id] = CFG.RUNPLA
 const RUN_IDS_SIM = Object.keys(RUNPLAYS_ALL).filter(function (id) { return !CFG.RUNPLAYS[id]; }); RUN_IDS_SIM.forEach(function (id) { RUN_NAMES[id] = RUNPLAYS_ALL[id].name; });      /* v0.87: the SIM-only run plays (COUNTER); the lab lists them after the four */
 const RUN_ALIAS = { 'DIVE': 'inside', 'TOSS': 'outside', 'DRAW': 'draw', 'JET SWEEP': 'outside' };      /* v0.26: the phone's run play names -> the lab's run plays */
 function runPlayOf(x) { if (!x) return null; if (CFG.RUNPLAYS[x]) return x; if (RUNPLAYS_ALL[x] && typeof activeCfg === 'function' && activeCfg().RUNPLAYS[x]) return x;      /* v0.87: a SIM-only run, while SIM is on */
-  const u = String(x).toUpperCase(); if (RUN_ALIAS[u] && CFG.RUNPLAYS[RUN_ALIAS[u]]) return RUN_ALIAS[u]; for (let i = 0; i < RUN_IDS.length; i++) if (RUN_NAMES[RUN_IDS[i]] === u) return RUN_IDS[i]; return null; }
+  const u = String(x).toUpperCase(); if (u === 'JET SWEEP' && typeof activeCfg === 'function' && activeCfg().RUNPLAYS.jet && activeCfg().BODY && activeCfg().BODY.MOTION && activeCfg().BODY.MOTION.ON) return 'jet';      /* v1.35 (SIM): the phone's JET SWEEP is the real one now (it was the outside run) */
+  if (RUN_ALIAS[u] && CFG.RUNPLAYS[RUN_ALIAS[u]]) return RUN_ALIAS[u]; for (let i = 0; i < RUN_IDS.length; i++) if (RUN_NAMES[RUN_IDS[i]] === u) return RUN_IDS[i]; return null; }
 /* the route geometry of a play for drawing / testing, in the lab's coordinates relative to the line: x from the line, y 0..40 (phone units) -> [{slot, x, y, t, d, pts, cont}] */
 function playGeom(pl) {
   return pl.p.map(function (s, i) {

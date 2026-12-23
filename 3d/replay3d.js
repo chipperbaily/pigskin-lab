@@ -117,7 +117,7 @@ const RP3D = (function () {
     ctx.save(); ctx.font = 'bold 12px monospace'; const w = Math.max(ctx.measureText(t1).width, RP.paused ? 470 : 0) + 16;
     ctx.fillStyle = 'rgba(8,12,24,.62)'; ctx.fillRect(8, y - 10, w, RP.paused ? 34 : 20);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd36a'; ctx.fillText(t1, 16, y);
-    if (RP.paused) { ctx.fillStyle = '#c9d6ff'; ctx.font = '11px monospace'; ctx.fillText('SPACE play  ←/→ step  ↑/↓ speed  M mark  R restart  C camera  O open  ESC close', 16, y + 15); }
+    if (RP.paused) { ctx.fillStyle = '#c9d6ff'; ctx.font = '11px monospace'; ctx.fillText('SPACE play  ←/→ step  ↑/↓ speed  M mark  R restart  C camera  O open  V ref video  ESC close', 16, y + 15); }
     ctx.restore();
   }
 

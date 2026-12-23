@@ -322,6 +322,7 @@ function createInput() {
       else if (!ctx.defense && (INPUT_MAP.keyTargets.indexOf(e.key) >= 0 || INPUT_MAP.keyTargets.indexOf(k) >= 0 || (e.shift && '!@#$%'.indexOf(e.key) >= 0))) {
         let i = INPUT_MAP.keyTargets.indexOf(k); if (i < 0) i = '!@#$%'.indexOf(e.key);
         if (ctx.phase === 'live') out.actions.push({ t: 'THROW', target: i, kind: e.shift ? 'lob' : 'bullet' });
+        else if (ctx.phase === 'pre' && !e.shift) out.actions.push({ t: 'HOT', i: i });      /* v1.39: before the snap, a receiver's number changes his route (a hot route; SIM) */
       } else if (ctx.phase === 'pre' && !(ctx.defense && e.shift)) {      /* v1.05: in PLAY DEFENSE, SHIFT + arrows move your man instead */
         if (k === INPUT_MAP.keyLeft) out.ui.push({ t: 'CONCEPT', d: -1 });
         else if (k === INPUT_MAP.keyRight) out.ui.push({ t: 'CONCEPT', d: 1 });
