@@ -4,7 +4,7 @@
    U144 = pixel-pigskin-updates-v144-v153.md, U161/U162/U165/U174/U187 = the update notes of those versions,
    BOT = pixel-pigskin-bot-smart.md, DATA = pixel-pigskin-data-model-draft.md. "mine" = not in the docs, my choice.
    Where an old design doc and a newer update note differ, the NEWER note is used (named below). */
-const PC_VERSION = '1.51';
+const PC_VERSION = '1.52';
 
 const PHONE_Y0 = (53.3 - 40) / 2;   /* shift from the phone's 0..40 field to the 0..53.3 field */
 const CFG = {
@@ -381,7 +381,7 @@ const SIM_OVR = {
       ANG: 0.015, ANG_PER: 0.003, LEN: 0.02, LEN_PER: 0.005,      /* v0.53 the throw's error (gaussian, 1 sd): direction 1.2 deg + .26 deg a point of accuracy under 10 (acc 5: 2.5 deg = 1.3 yd at 30 yd), distance 4% + 1% a point (acc 5: 9% = 2.7 yd at 30 yd); x (1 + RUN_SCATTER x his speed) on the move */
       MOVE_FWD: 0.03, MOVE_SIDE: 0.08, MOVE_BACK: 0.2, BACK_SHORT: 0.015,      /* v0.60 throwing on the move, by the way he is moving against the throw (per yd/s): stepping into it +3%, across his body +8%, falling away +20% error, and the ball comes up 1.5% short a yd/s falling away */
       PRESS_R: 2.5, PRESS_K: 0.8,      /* v0.60 a rusher within 2.5 yd when the ball comes out: up to +80% error (he can't step into it or finish), from 0 at 2.5 yd */
-      HIT_R: 2.2, HIT_P: 0.6, HIT_K: 3, HIT_SHORT: 0.25,      /* v0.60 hit as he throws: a rusher within 2.2 yd when the ball comes out hits him 60% at contact (less farther off): a wounded duck, 3x the error and 25% short */
+      HIT_R: 2.2, HIT_P: 0.6, HIT_K: 2, HIT_SHORT: 0.15,      /* v1.52: HIT_K 3 -> 2, HIT_SHORT .25 -> .15, set by measurement: a throw he was hit on was caught 6-15% of the time, 70% of them nowhere near the man (NFL 2021, BDB 2023: a QB hit on the play, passes caught 39%; now 42% in 200 AI games). Short (5-9 yd) INs, a fifth of them thrown under pressure, went from 45-54% caught to 63% (NFL 63%) */      /* v0.60 hit as he throws: a rusher within 2.2 yd when the ball comes out hits him 60% at contact (less farther off): a wounded duck, 3x the error and 25% short */
       BAT_R: 1.5, BAT_LANE: 1.1,      /* v0.66: a rusher's hands reach about 1.1 yd to either side (was .8) */ BAT_P: 0.035, BAT_DEF: 0.01, BAT_LOB: 0.3,      /* v0.60 batted at the line: a rusher between the QB and 1.5 yd past the line of scrimmage, in front of him and within .8 yd of the ball's line, gets a hand on it 8% (+1% a rating point; a lob, which climbs over him, 30% of that) */
       OWN_SPD: 1,      /* on the ball everyone runs at his own speed (receivers r.spd, defenders spdFull) */
       LEAD_FIX: { IN_Y: 2.5, SET: 1 },
