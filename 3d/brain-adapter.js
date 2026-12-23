@@ -89,6 +89,8 @@ function createBrainPlayer(o) {
   const host = o.host, game = host.game, GS = game.state;
   const mk = o.makeBrain || (typeof makeBrain !== 'undefined' ? makeBrain : null);
   if (!mk) throw new Error('createBrainPlayer: no makeBrain (src/brain.js is not loaded)');
+  const RUFIX = (function () { const c = activeCfg(); return !!(c.BODY && c.BODY.RUSH && c.BODY.RUSH.ON && c.BODY.RUSH.HELD_FIX); })();      /* v1.49 */
+  const RUSEE = (function () { const c = activeCfg(); return c.BODY && c.BODY.RUSH && c.BODY.RUSH.ON && c.BODY.RUSH.SEE ? c.BODY.RUSH.SEE : 0; })();      /* v1.49: he sees pressure from SEE s (before: only once his drop and hitch were done) */
   const SIMQ = o.qbSense !== false && (function () { const c = activeCfg(); return !!(c.BODY && c.BODY.PRO); })();      /* v0.50: built in SIM (the lab makes a new brain player per game) */
   const brain = mk({ skill: o.skill || 'tester', seed: o.seed === undefined ? 1 : o.seed, params: SIMQ && o.simTune !== false ? Object.assign({}, PC_AIQB.PARAMS, o.params || {}) : o.params });      /* v0.50: in SIM a more patient passer (PC_AIQB.PARAMS) */
   const pb = brainPlaybook(), runPlay = RUNPLAYS_ALL[o.runPlay] ? o.runPlay : BA.RUN_PLAY;      /* v0.22: an unknown id falls back to the default; the old v0.21 behavior is {runPlay:'inside', runsObs:false} */
@@ -463,9 +465,9 @@ function createBrainPlayer(o) {
         if (quick && qrng() < R.SHOT0 + R.SHOT_K * ag) { const dp = outs.slice().sort(function (a, b) { return depth(b) - depth(a); })[0]; if (dp !== undefined && depth(dp) >= R.DEEP) { outs.splice(outs.indexOf(dp), 1); outs.unshift(dp); M.shot = true; } }
         M.reads = outs.slice(0, R.MAX_READS).concat(backs); M.ri = 0; M.rt0 = null; M.need = ((R.ANT && R.ANT.ON && R.ANT.NEED !== undefined ? R.ANT.NEED : R.OPEN) - R.OPEN_AGGR * ag) * (QP ? QP.NEED : 1);
       }
-      let pr = 99; defs.forEach(function (d) { if (d.mode === 'rush' || d.mode === 'qbchase') { const held = d.mode === 'rush' && d.eng && !(d.lev >= 0.5); pr = Math.min(pr, Math.hypot(d.x - qb.x, d.y - qb.y) / (held ? 2.5 : 1)); } });      /* v0.72: a rusher still held by his block is not pressure yet */
+      let pr = 99; defs.forEach(function (d) { if (d.mode === 'rush' || d.mode === 'qbchase') { const held = d.mode === 'rush' && d.eng && !(d.lev >= 0.5); const dq = Math.hypot(d.x - qb.x, d.y - qb.y); pr = Math.min(pr, held ? (RUFIX ? dq * 2.5 : dq / 2.5) : dq); } });      /* v0.72: a rusher still held by his block is not pressure yet */      /* v1.49 (BODY.RUSH.HELD_FIX): x 2.5 as meant (it divided: a held rusher counted nearer) */
       const bootT = S.qb.roll && S.qb.roll.k === 'boot' ? activeCfg().BODY.ROLL.BOOT_FAKE + activeCfg().BODY.ROLL.BOOT_READ : 0;      /* v1.02: on a bootleg his back is turned in the fake: he reacts to pressure once his eyes come up */
-      if (pr <= R.PRESS_R && t >= Math.max(bootT, S.qb.drop ? S.qb.drop.ready : 1) && (!M.pressed || (R.PRESS_RE && t >= M.pressed + R.PRESS_RE))) {
+      if (pr <= R.PRESS_R && t >= Math.max(bootT, S.qb.drop ? (RUSEE ? Math.min(RUSEE, S.qb.drop.ready) : S.qb.drop.ready) : 1) && (!M.pressed || (R.PRESS_RE && t >= M.pressed + R.PRESS_RE))) {
         M.pressed = t;      /* v0.77 (PRESS_RE, off): still under pressure PRESS_RE s later, he decides again (before: once, then he stood there and took the sack) */      /* he decides once: get rid of it, run, or hang in (and maybe take the sack) */      /* pressure: get rid of it: his best man with a little room, else (POCKET, HYBRID) throw it away; a SCRAMBLER or DUAL runs out of it */
         let bi = null, bo = -99;
         if (SIMQ && R.PRESS_ORDER && R.ALL_EYE) { const n = M.reads.length; for (let kk = 0; kk < n && bi === null; kk++) { const ii = M.reads[(Math.min(M.ri, n - 1) + kk) % n], rr = baPlayer(S, S.targets[ii]); if (openOf(S, rr) >= M.need * R.PRESS_K0 && shortOK(host.sim(), ii, qb, R)) { bi = ii; bo = 1; } } }      /* v1.19 (SIM, READS.PRESS_ORDER): under pressure he throws to the man he is reading if he has a little room, else the next one in his order (the back last): not just whoever has the most room (that was the back, behind the line, too often) */

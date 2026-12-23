@@ -32,6 +32,7 @@ const L3D_RUNCATCH = { ON: true, SP: 4, DEEP: 18, T: 0.3, YD: 3 };      /* 1.14 
 const L3D_DRIFT = { ON: true, CELL: 4, LIN0: 0.1, LIN1: 1.1, LIN_ME: 0.4, PACE0: 0.9, PACE1: 1.25, BEND0: 0.12, BEND1: 0.3, BEND_MAX: 3, HIPS: 0.3, HIP_UP: 0.1, HIP_FW: 0.02, HIP_W: 0.2, JOG: 5, FAR_T: 7 };      /* JOG: yd/s a far man jogs back at; FAR_T: at most s */      /* 1.29 between plays: linger LIN0-LIN1 s (shared by men who ended within a CELL-yd square, plus up to LIN_ME of their own), walk at PACE x the old time, on a path bowed BEND x its length (at most BEND_MAX yd); HIPS share walk with hands on hips */
 const L3D_TKLAND = { ON: true, DOWN: 0.75, REACH: 0.55, V: 2.5, MAX: 1.6, T_AFTER: 0.25 };      /* 1.28: the tackler goes down with the runner 3 times in 4 (was half), and lands with his chest across the runner's hips: his hips REACH yd from the runner's, eased at V yd/s, not if over MAX yd away */
 const L3D_STRIDE = { ON: true, FWD: 0.2, BACK: 0.3, FROM: 1.2, RAMP: 1.0, IN: 6, MAXLEN: 0.985 };      /* 1.27: share of the knee bend taken out while running (FWD) or backpedaling (BACK), from FROM yd/s, full RAMP later */
+const L3D_QBTURN = { ON: true, DEG: 32, T0: 0.4, T1: 1.5 };
 const L3D_QBCARRY = { ON: true, OUT: 0.26, DN: 0.12, SIDE: 0.05, W: 0.085, MAX_SP: 4.5 };      /* 1.25: the ball OUT yd in front of his chest bone, DN below it, SIDE toward his throwing side, hands W either side; off over MAX_SP yd/s (a scramble: one hand) */
 const L3D_WALK = { MAX: 14, SPEED: 2.8, TIME: 4.2, HURRY: 0.35 };      /* 1.12 (owner: yes to calmer walks; a snap press still hurries them): walk back at about 2.8 yd/s (was 4.5), at most 4.2 s */      /* 1.6: HURRY: a snap press while they walk in hurries them to their spots in 0.35 s instead of snapping */      /* 1.5: between plays: start at most 14 yd out, jog in at about 5.5 yd/s, at most 2.6 s */
 const L3D_LOOK = {
@@ -50,7 +51,7 @@ const L3D_MOCAP_UP = true;
 const L3D_SIGNALS = true;      /* 1.8 (owner: "refs act like refs", "coaches react"): officials signal (touchdown, incomplete, first down, whistle); coaches fold their arms and react to big plays */
 const L3D_RUSHMV = { T: 0.55 };      /* 1.8 (#248): how long a rusher's counter move takes with his hands (s) */
 const L3D_LUNGE = { FALL: 1.6, UP_FROM: 1.0, UP: 1.9, CATCH: 3.5 };      /* 1.8: a missed tackle's lunge: fall pace, where the get-up starts and its pace, and how fast (yd/s) he gains back on the sim once he is up */
-const L3D_BLKFACE = { KEEP: 2.6, SWITCH: 0.5, RATE: 3.5, LIM_PASS: 1.0, LIM_RUN: 1.3 };      /* 1.9: a blocker's squared-up facing: keep his man within KEEP yd, switch only for one SWITCH yd closer, turn at most RATE rad/s */
+const L3D_BLKFACE = { KEEP: 2.6, SWITCH: 0.5, RATE: 3.5, LIM_PASS: 1.45, LIM_RUN: 1.3 };      /* 1.9: a blocker's squared-up facing: keep his man within KEEP yd, switch only for one SWITCH yd closer, turn at most RATE rad/s */
 const L3D_COVER = { ON: true, RUN: true, OPEN_SP: 3.8, OPEN: 1.75 };      /* 1.8: coverage facing before the throw: past OPEN_SP yd/s he opens his hips, at most OPEN rad from facing the QB */
 const L3D_DIVE_LUNGE = true;      /* 1.9 (owner's film 12:17:32, 'defender tackler floating'): a dive at the ball (a breakup, an overthrow, a loose ball) is the capture lunge onto the grass too; the goalkeeper dive held him flat in the air at hip height after the whistle */
 const L3D_TACKLE_CLIP = false;      /* 1.9 (owner's film 13:33, "still with the push tackle. cannot freeze on that"): the Mixamo tackle clip (a shove that ends in a held pose) no longer plays after the whistle; he walks, stands or goes down by how he moves, arms wrapped */
@@ -64,7 +65,7 @@ const L3D_GROUND_HAND = 0.04;      /* 1.9: pre-snap, linemen's down hand to this
 const L3D_PILE_PUSH = false;
 const L3D_CUT = { V: 1.6, ANG: 1.6, TURN: 12 };
 const L3D_FLAGS = { ON: true, JUMP: 0.25 };      /* 1.10: in-page motion flags (see flagCheck) */
-const L3D_TURNCAP = { ON: true, SLOW: 3.5, RATE: 4.4 };      /* 1.22 (report card: the last 8 spins were 3.3-4 rad in 0.6 s, at the 5.2 cap): 4.4 rad/s up to 3.5 yd/s */
+const L3D_TURNCAP = { ON: true, SLOW: 3.5, RATE: 4.4, BY_SPEED: [[1, 3.5], [3, 4.4], [5, 5.2], [7, 4.6], [99, 3.3]], DEAD: true };      /* 1.32 (NFL tracking, #327: p99 turn speed 150-300 deg/s slow, 200-420 at 3-5 yd/s, 130-200 over 7; ours ran p90 200-250, p99 up to 460): every man but the QB, at every speed, live and after the whistle: at most the rad/s of the first speed band he is under */      /* 1.22 (report card: the last 8 spins were 3.3-4 rad in 0.6 s, at the 5.2 cap): 4.4 rad/s up to 3.5 yd/s */
 const L3D_HEADSLIP = { ON: true, ROLL: 0.36, NECK: 0.14, IN: 14, PITCH: 0.18 };      /* 1.23: IN 14 (was 6) and not waiting on the hands' reach, so the heads are aside at first contact; PITCH: each of the two spine bones turns this far back (rad), so a lineman in the push leans about 0.2 yd less (he leaned 0.5-0.6 yd, nearly flat) */      /* 1.22 (report card, 22 films: helmets 6.9 s, all OL against DL/LB in the push, each leaning 0.5-0.6 yd forward, heads only 0.12 yd apart sideways): a bigger slip, and the neck takes the head further to the same side */      /* 1.10: engaged linemen slip their heads to one side (each to his own left or right, the pair the same way, so the helmets pass beside each other), as on the broadcast */
 const L3D_KEEPNOTE = { ON: true, T: 7, TOP: 0.16 };      /* 1.15: TOP: drawn at this share of the screen height from the top (0 = at the bottom, as before) */
 const L3D_CONT = { ON: true, V: 13, TAU: 0.12, MAX: 6 };      /* 1.9: continuity: no drawn body moves faster than V yd/s; a bigger jump glides out with time constant TAU s (over MAX yd it is a new scene and cuts) */
@@ -1686,7 +1687,7 @@ const V3D = (function () {
       d.wOff = null;
       if (d.walk) { if (state.phase !== 'pre') d.walk = null; else { let k = Math.min(1, (realNow() - d.walk.t0) / 1000 / d.walk.dur); if (d.walk.h0) k = Math.min(1, d.walk.kh + (1 - d.walk.kh) * (realNow() - d.walk.h0) / 1000 / L3D_WALK.HURRY);
         if (k >= 1) d.walk = null;
-        else if (d.walk.pts) { const W = d.walk, tau = k * W.dur, HI = W.hud !== undefined ? W.hud : 1; let i = 0, t0s = 0; while (i < W.seg.length - 1 && tau > t0s + W.seg[i]) { t0s += W.seg[i]; i++; }      /* along the path: (linger,) to the huddle, hold, to the line */
+        else if (d.walk.pts) { BAT.busyT = performance.now(); const W = d.walk, tau = k * W.dur, HI = W.hud !== undefined ? W.hud : 1; let i = 0, t0s = 0; while (i < W.seg.length - 1 && tau > t0s + W.seg[i]) { t0s += W.seg[i]; i++; }      /* along the path: (linger,) to the huddle, hold, to the line */
           const sg = Math.max(1e-3, W.seg[i]), u = Math.max(0, Math.min(1, (tau - t0s) / sg)), e = u * u * (3 - 2 * u), A = W.pts[i], B2 = W.pts[i + 1], sp2 = 6 * u * (1 - u) / sg, C = W.ctl && W.ctl[i];      /* a zero-length segment (no linger) must not divide by 0 */
           if (C) { const a0 = (1 - e) * (1 - e), a1 = 2 * (1 - e) * e, a2 = e * e; d.wOff = { x: a0 * A.x + a1 * C.x + a2 * B2.x, y: a0 * A.y + a1 * C.y + a2 * B2.y, vx: (2 * (1 - e) * (C.x - A.x) + 2 * e * (B2.x - C.x)) * sp2, vy: (2 * (1 - e) * (C.y - A.y) + 2 * e * (B2.y - C.y)) * sp2 }; }
           else d.wOff = { x: A.x + (B2.x - A.x) * e, y: A.y + (B2.y - A.y) * e, vx: (B2.x - A.x) * sp2, vy: (B2.y - A.y) * sp2 };
@@ -1743,7 +1744,9 @@ const V3D = (function () {
       }
       if (live && pl.side === 'off' && !state.run && (pl.pos === 'OL' || pl.mode === 'pblock') && (state.ball.state === 'held' || state.ball.state === 'snap')) { const o3 = angDiff(want, 0); if (Math.abs(o3) > L3D_BLKFACE.LIM_PASS) want = Math.sign(o3) * L3D_BLKFACE.LIM_PASS; }      /* 1.12 (owner's film 18:23, "spinning olineman"): in pass protection he sets back facing the rush; he never turns to face the way he retreats */
       if (d.tkFace && !live && realNow() - d.tkFace.t < 150) { want = d.tkFace.a; turnK = 10; }
-      if (state !== lastState) d.yaw = want; else { let st = angDiff(want, d.yaw) * Math.min(1, turnK * dt); if (live && pl !== qb && L3D_TURNCAP.ON && sp < L3D_TURNCAP.SLOW) { const mx = L3D_TURNCAP.RATE * dt; st = Math.max(-mx, Math.min(mx, st)); } d.yaw += st; }      /* 1.10 (report card: 20 spins of more than 190 degrees in 0.6 s): a slow man turns at most TURNCAP.RATE rad/s, so turning round to chase reads as a turn, not a spin */
+      if (L3D_QBTURN.ON && live && pl === qb && pl.side === 'off' && state.ball.state === 'held' && !state.run && (ev.throwT === null || ev.throwT === undefined) && pl.act !== 'throw' && pl.act !== 'pump' && sp < 4.5) {      /* 1.32 (NFL tracking, #327 C: a dropping QB turns his shoulders to his throwing side, 9 deg at 0.5 s, 31 at 1 s, 60 at 1.5-2 s; ours reached 26 / 38 / 34): extra turn to his right, easing in */
+        const u = Math.max(0, Math.min(1, (state.t - L3D_QBTURN.T0) / (L3D_QBTURN.T1 - L3D_QBTURN.T0))); want -= L3D_QBTURN.DEG * Math.PI / 180 * u * u * (3 - 2 * u); }
+      if (state !== lastState) d.yaw = want; else { let st = angDiff(want, d.yaw) * Math.min(1, turnK * dt); if ((live || (L3D_TURNCAP.DEAD && state.phase === 'dead')) && pl !== qb && L3D_TURNCAP.ON) { let rt = L3D_TURNCAP.RATE; for (let bi = 0; bi < L3D_TURNCAP.BY_SPEED.length; bi++) if (sp < L3D_TURNCAP.BY_SPEED[bi][0]) { rt = L3D_TURNCAP.BY_SPEED[bi][1]; break; } const mx = rt * dt; st = Math.max(-mx, Math.min(mx, st)); } d.yaw += st; }      /* 1.10 (report card: 20 spins of more than 190 degrees in 0.6 s): a slow man turns at most TURNCAP.RATE rad/s, so turning round to chase reads as a turn, not a spin */
       b.rotation.z = d.yaw;
       /* run cycle: the phase moves with the ground covered, so feet do not slide */
       const steps = 2.0 + 0.27 * sp; d.ph += (back ? -1 : 1) * Math.PI * steps * dt * Math.min(1, sp / 1.2);
@@ -2262,6 +2265,25 @@ const V3D = (function () {
     phoneF.style.display = S.camView === 'side' ? 'block' : 'none'; phoneF.style.left = (x3 - 6 - (phoneS ? 66 : 0) - 50) + 'px';
   }
 
+  /* 1.31 (bulletin #323, battery): the 3D picture is drawn at most 60 times a second, about 30 when calm (set before the snap, the play long over, a banner, a menu),
+     and once then not again while paused (the lab's settings open, or the RESULTS panel). A touch, a key, a snap or any walk brings full speed back at once.
+     The game's own clock is real time, so nothing moves faster or slower. Phone page only by default (L3D_BATT.ON). */
+  const L3D_BATT = { ON: PHONE, CAP_MS: 15.5, CALM_MS: 31, WAKE_MS: 1500, DEAD_BUSY_S: 4.5 };
+  const BAT = { raw: 16.7, rawT: 0, lastDraw: 0, input: 0, deadAt: 0, deadSt: null, busyT: 0, paused: false, pausedDrawn: false, capped: false };
+  ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel'].forEach(function (k) { window.addEventListener(k, function () { BAT.input = performance.now(); }, { passive: true, capture: true }); });
+  function battSkip(state) {
+    const t = performance.now(), lab = window.__lab;
+    if (BAT.rawT && t - BAT.rawT < 100) BAT.raw += (t - BAT.rawT - BAT.raw) * 0.05; BAT.rawT = t;      /* the screen's own refresh gap: the 60 cap only on screens over about 105 Hz (120 Hz: every 2nd refresh, even). A 90 Hz screen keeps 90 while busy, since every-other would be 45 and uneven */
+    const paused = !!(lab && lab.settingsOpen) || !!(typeof FB !== 'undefined' && FB.panel);
+    if (state.phase === 'dead') { if (BAT.deadSt !== state) { BAT.deadSt = state; BAT.deadAt = t; } } else BAT.deadSt = null;
+    const busy = t - BAT.input < L3D_BATT.WAKE_MS || state.phase === 'live' || (state.phase === 'dead' && t - BAT.deadAt < L3D_BATT.DEAD_BUSY_S * 1000) || t - BAT.busyT < 600 || (window.RP3D && RP3D.state && RP3D.state.on);
+    if (paused && !busy) { if (BAT.pausedDrawn) return true; BAT.pausedDrawn = true; BAT.lastDraw = t; BAT.capped = true; return false; }
+    BAT.pausedDrawn = false;
+    const need = busy ? (BAT.raw < 9.5 ? L3D_BATT.CAP_MS : 0) : L3D_BATT.CALM_MS;
+    if (BAT.lastDraw && t - BAT.lastDraw < need) return true;
+    BAT.capped = !busy; BAT.lastDraw = t; return false;
+  }
+
   /* 1.30 (bulletin #316, phone speed test): a small frame-rate box on the phone page. Tap it for RESULTS: one row per minute, the setup, a LOW / HIGH switch, COPY, RESET, HIDE, CLOSE.
      Counts only visible frames, from FPSBOX.WARM s after the first drawn frame. The text updates at most twice a second. */
   const FPSBOX = { ON: true, WARM: 5, SLOW_MS: 33, GAP_MS: 1000 };
@@ -2271,7 +2293,7 @@ const V3D = (function () {
   function fbView() { const S = window.__lab && __lab.settings && __lab.settings(); return S && S.camView === 'side' ? 'SIDE' : 'BEHIND'; }
   function fbText() {
     const L = []; const lab = typeof PC_VERSION !== 'undefined' ? PC_VERSION : '?';
-    L.push('PIXEL PIGSKIN 3D PHONE SPEED TEST'); L.push('L3D ' + L3D_VERSION + '  lab ' + lab + '  ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
+    L.push('PIXEL PIGSKIN 3D PHONE SPEED TEST' + (L3D_BATT.ON ? '  (battery cap ON: 60 max, about 30 when calm)' : '  (no frame cap)')); L.push('L3D ' + L3D_VERSION + '  lab ' + lab + '  ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
     L.push('screen ' + window.innerWidth + 'x' + window.innerHeight + '  pixel ratio ' + (window.devicePixelRatio || 1) + '  drawn at ' + (R ? R.getPixelRatio() : '?') + '  gpu ' + (FB.gpu || 'not given'));
     L.push('load to first frame with players ' + FB.loadS.toFixed(1) + ' s (from opening the page)  ' + navigator.userAgent);
     FB.blocks.forEach(function (B, i) { if (!B.frames) return;
@@ -2304,19 +2326,21 @@ const V3D = (function () {
     const dt = FB.last ? now - FB.last : 0; FB.last = now;
     if (FB.cur && FB.cur.mode !== set.quality) fbNewBlock();
     if (!document.hidden && dt > 0 && dt < FPSBOX.GAP_MS && now - FB.first > FPSBOX.WARM * 1000) {
-      const B = FB.cur, r = fbRow(B); B.frames++; B.time += dt / 1000; r.frames++; r.time += dt / 1000; if (dt > FPSBOX.SLOW_MS) { B.slow++; r.slow++; } if (dt > r.max) r.max = dt;
+      const B = FB.cur, r = fbRow(B); B.frames++; B.time += dt / 1000; r.frames++; r.time += dt / 1000; if (dt > FPSBOX.SLOW_MS && !(L3D_BATT.ON && BAT.capped && dt < 2 * L3D_BATT.CALM_MS)) { B.slow++; r.slow++; } if (dt > r.max) r.max = dt;
       if (fbView() === 'SIDE') r.side += dt / 1000; else r.behind += dt / 1000; }
     if (FB.el && !FB.hidden && now - FB.txtT > 500) { FB.txtT = now; const B = FB.cur;
       FB.el.textContent = fps.val + ' FPS  ' + set.quality + '\n' + (B && B.frames ? 'avg ' + (B.frames / B.time).toFixed(0) + ' slow ' + (100 * B.slow / B.frames).toFixed(0) + '% ' + (B.time / 60).toFixed(1) + 'm' : 'warming up');
       if (FB.panel) { const pre = FB.panel.querySelector('pre'); if (pre) pre.textContent = fbText(); } }
   }
   window.L3D_FPS = { text: fbText, open: fbPanel };      /* test hook */
+  window.L3D_BATTERY = { skip: battSkip, st: BAT, cfg: L3D_BATT };      /* test hook */
 
   /* ---------------- the replacement for drawWorld ---------------- */
   const orig = typeof drawWorld === 'function' ? drawWorld : null;
   function draw(ctx, cam, state, opt) {
     if (!R && !failed) init();
     if (failed) { if (orig) orig(ctx, cam, state, opt); ctx.fillStyle = '#ff6b6b'; ctx.font = 'bold 14px monospace'; ctx.fillText('NO WEBGL HERE: SHOWING THE 2D VIEW', 12, 110); return; }
+    if (L3D_BATT.ON && R && battSkip(state)) { if (PHONE) { phoneLink(state); phoneFit(); } return; }      /* 1.31 battery: this screen refresh is skipped; the last 3D picture stays on screen */
     const now = performance.now(); dtR = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0.016; lastNow = now;
     fps.n++; if (now - fps.t0 >= 500) { fps.val = Math.round(fps.n * 1000 / (now - fps.t0)); fps.n = 0; fps.t0 = now; }
     if (lastNowP && now - lastNowP > PERF_LOG.MS && !document.hidden) { PERF_LOG.list.push({ at: new Date().toISOString().slice(11, 19), ms: Math.round(now - lastNowP), ph: state.phase, t: +(state.t || 0).toFixed(2), calls: R ? R.info.render.calls : 0, bodies: Object.keys(bodies).length, replay: !!(window.RP3D && RP3D.state.on) }); if (PERF_LOG.list.length > PERF_LOG.N) PERF_LOG.list.shift(); }

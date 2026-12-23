@@ -95,7 +95,7 @@ function createSim(o) {
     jumpPlan = opts.jumpPlan || null; jumpN = 0; fillPlan = opts.fillPlan || null; fillN = 0;      /* v1.33: tools/realism/filldata.js forces the first deep defender's fill-or-stay-over-the-top choice on a run */      /* v1.32: tools/realism/jumpdata.js forces one jump-or-hold choice: { val: true|false } at the first chance */
     spyWant = BD && BD.SPY && BD.SPY.ON && !isRun && opts.spy && state.qb && (opts.spy === 'ALWAYS' || state.qb.type === 'SCRAMBLER' || state.qb.type === 'DUAL') ? opts.spy : null; state.spy = null;      /* v1.04 (SIM): a QB spy (opts.spy: 'MOBILE' = only on a SCRAMBLER or DUAL QB, 'ALWAYS'); picked at the first step (spyPick) */
     state.qb.roll = BD && BD.ROLL && BD.ROLL.ON && !isRun && play.qp ? { k: play.qp.k, s: play.qp.s >= 0 ? 1 : -1 } : null;      /* v1.02 (SIM): a called rollout or bootleg moves the QB on a path (qbStep) */
-    if (BD && BD.DROP && !isRun) { const dp = BD.DROP[play.cat] || BD.DROP.MIDDLE; state.qb.drop = { back: dp.back, t: dp.t, ready: r2(dp.t + dp.hitch), steps: dp.steps, kind: play.cat }; }      /* v0.67: the drop goes with the play */
+    if (BD && BD.DROP && !isRun) { const dp = BD.DROP[play.cat] || BD.DROP.MIDDLE, rk = BD.RUSH && BD.RUSH.ON && BD.RUSH.DROP_K && BD.RUSH.DROP_K[play.cat] !== undefined ? BD.RUSH.DROP_K[play.cat] : 1; state.qb.drop = { back: dp.back, t: r2(dp.t * rk), ready: r2(dp.t * rk + dp.hitch), steps: dp.steps, kind: play.cat }; }      /* v1.49 (RUSH.DROP_K): the drop takes DROP_K x as long (NFL tracking: a QB is 5.3 yd deep at 1 s, 7.4 yd at 2 s) */      /* v0.67: the drop goes with the play */
     const al = (i) => {
       const q = play.p[i]; let y = q.y;
       if (i === 4 && C.TE_IN && q.x >= -1.5 && Math.abs(q.y - 20) <= 10 && Math.abs(q.y - 20) > C.TE_IN) y = 20 + Math.sign(q.y - 20) * C.TE_IN;      /* v0.28 SIM: an inline TE (on the line, within 10 yd of the ball) is pulled in tight to the tackle */
@@ -186,11 +186,12 @@ function createSim(o) {
     pl.forEach(function (p) { p.stat = {}; });
     if (CV && state.live && !isRun) {      /* v0.37 Stage 3: no deep help (0 BLITZ, BEAR...): the man corners press at the line */
       const lsc = LIVE_BY_ID[state.live.scheme];
-      const TQ = BD && BD.TECH ? state.live.tech : null;      /* v1.31 (SIM, BODY.TECH): the coordinator's technique: 'press' = every man corner on the line, hands on his man, whatever the help; 'off' = they start TECH.OFF_ADD yd deeper and never press */
+      const TQ = BD && BD.TECH && !(BD.LOOK && BD.LOOK.ON) ? state.live.tech : null;      /* v1.50: with BODY.LOOK the call is a lean (lookSet), not every corner */      /* v1.31 (SIM, BODY.TECH): the coordinator's technique: 'press' = every man corner on the line, hands on his man, whatever the help; 'off' = they start TECH.OFF_ADD yd deeper and never press */
       if (TQ === 'press') defs.forEach(function (d) { if (d.cov && d.cov.type === 'man' && d.pos === 'DB') { const r = recs[d.cov.r]; if (r && r.x - LOS < 1.5) { d.x = d.x0 = LOS + CV.PRESS_X; d.y = d.y0 = r.y; d.press = true; } } });
       else if (TQ === 'off') defs.forEach(function (d) { if (d.cov && d.cov.type === 'man' && d.pos === 'DB') { d.x = d.x0 = Math.max(d.x0, LOS + C.MAN_CUSHION) + BD.TECH.OFF_ADD; if (BD.TECH.OFF_OVER) d.offOver = BD.TECH.OFF_OVER; } });      /* v1.34: and he keeps that extra cushion all the way (TECH.OFF_OVER yd more over the top in manStep): off coverage gives the short stuff to stay on top */
       else if (lsc && lsc.hi === 0) defs.forEach(function (d) { if (d.cov && d.cov.type === 'man' && d.pos === 'DB' && d.x - LOS <= CV.PRESS_FROM) { d.x = d.x0 = LOS + CV.PRESS_X; d.press = true; } });
     }
+    if (BD && BD.LOOK && BD.LOOK.ON && CV && state.live && !isRun) lookSet(BD.LOOK);      /* v1.50 (SIM, BODY.LOOK): each corner's own look (press or off, inside or outside shade), drawn from NFL shares and the team's personality */
     if ('flip' in state) delete state.flip;
     if (isRun && opts.flip && runPl && C.BODY && C.BODY.HASH) {      /* v1.45 (SIM, BODY.HASH; bulletin #319): a run the other way: the whole play mirrored across the ball (players, zones, hole and mesh). Deep zones mirror across the field's middle (they stay with the field) */
       const ms0 = runPl.mesh || C.RUN.MESH; mirrorPlay(pl);
@@ -198,7 +199,8 @@ function createSim(o) {
     }
     if ('motion' in state) delete state.motion;
     if (BD && BD.MOTION && BD.MOTION.ON && !isRun && opts.motion && opts.motion.kind && BD.MOTION[opts.motion.kind]) motionSet(opts.motion, BD.MOTION);      /* v1.35 (SIM, BODY.MOTION): pre-snap motion (no motion asked = nothing changes) */
-    if (!isRun && opts.flip && C.BODY && C.BODY.HASH) { mirrorPlay(pl); state.flip = true; }      /* v1.46 (#320): a pass play the other way (its formation, routes, motion and rollout mirrored across the ball) */
+    if (!isRun && opts.flip && C.BODY && C.BODY.HASH) { mirrorPlay(pl); state.flip = true; }
+    if (BDY && C.BODY.HASH.FB) fieldBoundary(C.BODY.HASH.FB);      /* v1.48 (#321): from a hash the defense plays the two sides differently */      /* v1.46 (#320): a pass play the other way (its formation, routes, motion and rollout mirrored across the ball) */
     state.players = pl; state.targets = recs.map(function (r) { return r.id; });
     state.ball.state = 'held'; state.ball.carrier = null; state.ball.x = QB.x; state.ball.y = QB.y; state.ball.height = 1.2;
     teamStats = { off: strength(offT), def: strength(defT) };
@@ -216,6 +218,20 @@ function createSim(o) {
      over a little (the tell: ZONE); on a jet they haven't finished sliding (ZLAG). state.motion keeps where everyone was (for drawing the
      motion before the snap) and the tell. */
   /* v1.45/1.46 (SIM, BODY.HASH): the whole play mirrored across the ball: players (spots, paths, speeds, routes), zones (deep ones across the field's middle) */
+  /* v1.48 (SIM, BODY.HASH.FB; bulletin #321) FIELD AND BOUNDARY. With the ball on a hash, the corner on the short side (the boundary) lines up FB.BX yd
+     tighter and, in a flat zone, sits FB.BZ yd shallower (the sideline helps him); the corner on the wide side (the field) lines up FB.FX yd deeper.
+     In cover 3 the deep middle safety's spot moves FB.ROT yd toward the field. Corners = DB1 and DB2. */
+  function fieldBoundary(FB) {
+    const sd = Math.sign(BDY);
+    defs.forEach(function (d) {
+      if (d.role !== 'DB1' && d.role !== 'DB2') return;
+      const bnd = Math.sign(d.y - MID) === sd;
+      if (bnd) { d.x = d.x0 = Math.max(LOS + 1, d.x - FB.BX); if (d.cov && d.cov.type === 'zone' && !d.cov.deep) d.cov = Object.assign({}, d.cov, { depth: Math.max(2, d.cov.depth - FB.BZ) }); }
+      else d.x = d.x0 = d.x + FB.FX;
+      if (d.h) d.h = [{ x: d.x, y: d.y }];
+    });
+    if (state.live && state.live.scheme === 'c3') defs.forEach(function (d) { if (d.cov && d.cov.type === 'zone' && d.cov.deep && Math.abs(d.cov.zy - FMID) < 3) d.cov = Object.assign({}, d.cov, { zy: d.cov.zy - sd * FB.ROT }); });
+  }
   function mirrorPlay(pl) {
     const my = function (y) { return 2 * MID - y; }, mp = function (q) { return { x: q.x, y: my(q.y) }; };
     pl.forEach(function (p) { p.y = my(p.y); if (p.y0 !== undefined) p.y0 = my(p.y0); if (p.h) p.h = p.h.map(mp); if (p.vy) p.vy = -p.vy; if (p.route) p.route = p.route.map(mp);
@@ -453,7 +469,7 @@ function createSim(o) {
       if (CT.MOVE_BACK !== undefined) {      /* v0.60: the way he moves against the throw, and the rush in his face */
         const ux = Math.cos(a0), uy = Math.sin(a0), va = (QB.vx || 0) * ux + (QB.vy || 0) * uy, vl = Math.abs(-(QB.vx || 0) * uy + (QB.vy || 0) * ux);
         mk = 1 + (CT.MOVE_FWD * Math.max(0, va) + CT.MOVE_SIDE * vl + CT.MOVE_BACK * Math.max(0, -va)) * (QB.qbt ? QB.qbt.move : 1);      /* v0.70: his type */ shortK = CT.BACK_SHORT * Math.max(0, -va);
-        let pr = 99, prD = null; rushers.forEach(function (d) { if (!(d.mode === 'rush' || d.mode === 'qbchase')) return; const held = LN && d.mode === 'rush' && d.eng && !(d.lev >= LN.UP_L); const q = dist(d, QB) / (held ? CT.HELD_K : 1); if (q < pr) { pr = q; prD = d; } });      /* v0.72 (SIM): a rusher still held by his block (engaged, not winning) bothers the throw far less, and cannot hit him: he counts as if HELD_K times farther away */
+        let pr = 99, prD = null; rushers.forEach(function (d) { if (!(d.mode === 'rush' || d.mode === 'qbchase')) return; const held = LN && d.mode === 'rush' && d.eng && !(d.lev >= LN.UP_L); const q = held ? (RU && RU.HELD_FIX ? dist(d, QB) * CT.HELD_K : dist(d, QB) / CT.HELD_K) : dist(d, QB);      /* v1.49 (RUSH.HELD_FIX): x, as the v0.72 note says (it divided: a held rusher counted nearer) */ if (q < pr) { pr = q; prD = d; } });      /* v0.72 (SIM): a rusher still held by his block (engaged, not winning) bothers the throw far less, and cannot hit him: he counts as if HELD_K times farther away */
         if (pr < CT.PRESS_R) mk *= 1 + CT.PRESS_K * (1 - pr / CT.PRESS_R);
         if (CT.HIT_R && pr < CT.HIT_R && rng() < CT.HIT_P * (1 - pr / CT.HIT_R + 0.3) / 1.3) { mk *= CT.HIT_K; shortK += CT.HIT_SHORT; emit('QB_HIT', { by: prD ? prD.id : null }); qbHitV = { by: prD ? prD.id : null, until: state.t + 0.4 }; }      /* v0.60: hit as he lets it go: a wounded duck */
       }
@@ -760,6 +776,7 @@ function createSim(o) {
      his man. A stalled rusher switches moves once (the counter). A bull rush drives the pocket back; a speed rush runs the arc. Doubled, the
      blockers' anchor and feet add up. Nothing is rolled at the snap: when he gets free comes out of the contest. */
   const LN = BD && BD.LINE ? BD.LINE : null;
+  const RU = BD && BD.RUSH && BD.RUSH.ON ? BD.RUSH : null;      /* v1.49 (SIM) THE PUSHED POCKET (NFL Big Data Bowl 2023 tracking, claude/pixel-pigskin-pc-pass-rush-nfl-dec23.md): an engaged pair keeps moving toward the QB (BASE yd/s, by the contest), the inside anchor is FLOOR yd behind the line, each block starts with its own lean (LEV0 sd), a rusher who wins comes off it moving (BURST_IN) */
   function lineAb(p, k, fb) { const a = p.ab || {}; return a[k] !== undefined ? a[k] : fb; }
   function rushPow(d) { return (wtOf(d) / 290) * (1 + LN.K * (lineAb(d, 'powerRush', (d.rt && d.rt.def) || 5) - 5)); }
   function rushSpd(d) { return Math.sqrt(290 / wtOf(d)) * (1 + LN.K * (lineAb(d, 'speedRush', (d.rt && d.rt.def) || 5) - 5)); }
@@ -769,10 +786,32 @@ function createSim(o) {
     const h = d.help ? LN.HELP * d.help : 0;
     return move === 'power' ? rushPow(d) - blkAnc(b) * (1 + h) : rushSpd(d) - blkFeet(b) * (1 + h);
   }
+  function lookOf(LK) {      /* v1.50: the defense's personality: from its team, the same every game (JUDGMENT spread, set from the NFL 2023 team range: press share 1-29%, median cushion 2.5-8.2 yd, inside shade 3-31%) */
+    const key = String((defT && (defT.nm || defT.id)) || 'D'); let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    const u = function (k) { h = Math.imul(h ^ (h >>> 15), 2246822507 + k) >>> 0; return (h % 10000) / 10000; };
+    return { press: Math.exp(LK.TEAM.PRESS * (u(1) * 2 - 1)), cush: LK.TEAM.CUSH * (u(2) * 2 - 1), shade: LK.TEAM.SHADE * (u(3) * 2 - 1) };
+  }
+  function lookSet(LK) {
+    const lsc = LIVE_BY_ID[state.live.scheme], id = state.live.scheme, P = lookOf(LK); state.look = { press: 0, off: 0, inside: 0, outside: 0 };
+    defs.forEach(function (d) {
+      if (d.pos !== 'DB' || !d.cov) return;
+      const man = d.cov.type === 'man', r = man ? recs[d.cov.r] : null;
+      let w = r; if (!man) { let bd = 99; recs.forEach(function (q) { if (q.pos !== 'WR') return; const dd = Math.hypot(q.x - d.x, q.y - d.y); if (dd < bd && Math.abs(q.y - MID) > LK.WIDE) { bd = dd; w = q; } }); if (bd > LK.NEAR) return; }
+      if (!w || w.pos !== 'WR' || Math.abs(w.y - MID) <= LK.WIDE) return;      /* outside receivers only */
+      const T = LK.T[id] || LK.T[man ? (lsc && lsc.hi === 2 ? 'man2' : 'man1') : 'zone'];
+      const tq = state.live.tech, off = tq === 'off' && man; let pp = off ? 0 : T[0] * P.press * (tq === 'press' && man ? LK.CALL_PRESS : 1); const rest = 1 - T[0], k = (1 - Math.min(0.9, pp)) / (rest || 1);
+      const q = [Math.min(0.9, pp), T[1] * k, T[2] * k, T[3] * k], x = rng();
+      const out = Math.sign(w.y - MID) || 1, sx = rng(), si = T[4] * (1 + P.shade), so = T[6] * (1 - P.shade), sh = sx < si / (si + T[5] + so) ? -1 : sx < (si + T[5]) / (si + T[5] + so) ? 0 : 1;
+      if (x < q[0]) { d.x = d.x0 = LOS + CV.PRESS_X; d.press = true; state.look.press++; }
+      else { const b = x < q[0] + q[1] ? 0 : x < q[0] + q[1] + q[2] ? 1 : 2, R = LK.CUSH[b], c = Math.max(R[0], R[0] + (R[1] - R[0]) * rng() + P.cush) + (off ? BD.TECH.OFF_ADD : 0); if (off && BD.TECH.OFF_OVER) d.offOver = BD.TECH.OFF_OVER; d.x = d.x0 = Math.max(LOS + 1, w.x + c); d.press = false; state.look.off++; }
+      d.y = d.y0 = w.y + out * sh * LK.SHADE_Y; d.lookSh = sh; if (sh < 0) state.look.inside++; else if (sh > 0) state.look.outside++;
+    });
+  }
   function lineInit(d) {
     d.tb = 99; d.lev = 0; d.ctr = false; d.engT = null;
     const edge = Math.abs(d.y0 - MID) > PR.EDGE_Y, ps = lineAdv(d, d.bl, 'speed') + (edge ? 0.1 : -0.05), pp = lineAdv(d, d.bl, 'power');
     d.move = ps + (rngH() - 0.5) * 0.2 >= pp ? 'speed' : 'power';      /* he goes with what works best against this man (an edge likes the speed rush) */
+    if (RU && RU.LEV0) d.lev = Math.max(LN.L_MIN, RU.LEV0 * gH0());      /* v1.49: each block starts its own way (a good get-off, a bad set) */
   }
   function lineStep(d, b, edge, dt) {
     const t = state.t; if (d.engT === null) d.engT = t;
@@ -839,7 +878,7 @@ function createSim(o) {
       if (RB2) { if (d.bootBite === undefined) { d.bootBite = Math.sign(d.y0 - MID) === state.qb.roll.s && rng() < RB2.BITE_P; if (d.bootBite) emit('BITE', { def: d.id, fake: 'BOOT' }); } if (d.bootBite && t < RB2.BOOT_FAKE + RB2.BITE_T) { bodyMove(d, LOS - 2, MID - state.qb.roll.s * 3, d.spdFull, dt, true); return; } }
       const b = d.bl;
       const edge0 = Math.abs(d.y0 - MID) > PR.EDGE_Y;
-      if (!b || (t >= d.tb && (!edge0 || !d.eng || d.x <= QB.x + PR.EDGE_SHED_X || t >= d.tb + PR.EDGE_LATE))) { d.mode = 'qbchase'; d.cd = b && edge0 && d.x < QB.x - 0.5 ? t + PR.EDGE_TURN : t; if (b) { bodySync(d); d.bv = Math.max(d.bv, d.spdFull * (edge0 ? PR.BURST : PR.BURST_IN)); if (!edge0 || d.x > QB.x) d.bh = Math.atan2(QB.y - d.y, QB.x - d.x); }      /* v0.39: an edge ridden past the QB keeps his heading: he has to turn back */ emit('PRESSURE', BD ? { rusher: d.id, t: r2(t), blocker: b ? b.id : null, move: b ? (d.ctr ? 'counter' : d.move || null) : null, dbl: (d.help || 0) > 0, blitz: d.pos !== 'DL' } : { rusher: d.id, t: r2(t) }); return; }      /* v1.01: who beat whom, with what (speed rush, power, a counter), through a double team, a blitzer */      /* he beats the block with a burst (v0.39: an engaged edge only once he is ridden to the QB's depth, or EDGE_LATE s after his time) */
+      if (!b || (t >= d.tb && (!edge0 || !d.eng || d.x <= QB.x + PR.EDGE_SHED_X || t >= d.tb + PR.EDGE_LATE))) { d.mode = 'qbchase'; d.cd = b && edge0 && d.x < QB.x - 0.5 ? t + PR.EDGE_TURN : t; if (b) { bodySync(d); d.bv = Math.max(d.bv, d.spdFull * (edge0 ? PR.BURST : RU && RU.BURST_IN !== undefined ? RU.BURST_IN : PR.BURST_IN)); if (!edge0 || d.x > QB.x) d.bh = Math.atan2(QB.y - d.y, QB.x - d.x); }      /* v0.39: an edge ridden past the QB keeps his heading: he has to turn back */ emit('PRESSURE', BD ? { rusher: d.id, t: r2(t), blocker: b ? b.id : null, move: b ? (d.ctr ? 'counter' : d.move || null) : null, dbl: (d.help || 0) > 0, blitz: d.pos !== 'DL' } : { rusher: d.id, t: r2(t) }); return; }      /* v1.01: who beat whom, with what (speed rush, power, a counter), through a double team, a blitzer */      /* he beats the block with a burst (v0.39: an engaged edge only once he is ridden to the QB's depth, or EDGE_LATE s after his time) */
       const side = Math.sign(d.y0 - MID) || 1, edge = Math.abs(d.y0 - MID) > PR.EDGE_Y;
       /* v0.39 the pocket: an EDGE rusher's path goes around the corner, wide of the QB (QB.y + EDGE_W) and on past him (EDGE_DEEP behind),
          and the tackle rides him further back; an INSIDE rusher comes straight at the QB but the guards and center anchor at FLOOR yd behind the line */
@@ -848,7 +887,7 @@ function createSim(o) {
       else { ax = QB.x; ay = QB.y + side * 0.3; }
       const dx = ax - d.x, dy = ay - d.y, dd = Math.hypot(dx, dy) || 1, ux = dx / dd, uy = dy / dd;
       if (!d.eng) {
-        bodyMove(d, ax, ay, d.spdFull * PR.APPROACH, dt, true);
+        bodyMove(d, ax, ay, d.spdFull * (RU && RU.APPROACH ? RU.APPROACH : PR.APPROACH), dt, true);
         chase(b, d.x + ux * PR.CONTACT, d.y + uy * PR.CONTACT, PR.SET_SPD, dt);
         if (dist(d, b) <= PR.ENGAGE) { d.eng = true; d.wasEng = b.id; emit('BLOCK', { blocker: b.id, defender: d.id }); }
         return;
@@ -857,7 +896,8 @@ function createSim(o) {
       let v = clamp(PR.PUSH0 + PR.PUSHK * (d.rt.def - (b.pos === 'OL' ? b.rt.blk : PR.BACK_BLK)), PR.PUSH_MIN, PR.PUSH_MAX) / (1 + PR.HELP_PUSH * d.help);
       if (LN) v = lineStep(d, b, edge, dt);      /* v0.66: the contest moves him (and may free him) */
       else if (edge) v *= PR.EDGE_PUSH;      /* the edge is run around the arc (faster), but past the QB */
-      if (!edge) { const fl = LOS - PR.FLOOR; v *= clamp((d.x - fl) / PR.FLOOR_SOFT, 0, 1); }      /* inside: the push dies out as he reaches the anchor point (a pocket the QB can step up into) */
+      if (RU) v += RU.BASE * clamp(1 + RU.BASE_K * (d.rt.def - (b.pos === 'OL' ? b.rt.blk : PR.BACK_BLK)) + RU.BASE_L * d.lev, 0.2, 2) / (1 + PR.HELP_PUSH * d.help);      /* v1.49: the pocket is driven back: the pair moves toward the QB, faster when he is winning, slower when doubled */
+      if (!edge) { const fl = LOS - (RU ? RU.FLOOR : PR.FLOOR); v *= clamp((d.x - fl) / (RU ? RU.FLOOR_SOFT : PR.FLOOR_SOFT), 0, 1); }      /* inside: the push dies out as he reaches the anchor point (a pocket the QB can step up into) */
       d.x += ux * v * dt; d.y += uy * v * dt; d.vx = ux * v; d.vy = uy * v; d.facing = Math.atan2(uy, ux);
       b.x = d.x + ux * PR.CONTACT; b.y = d.y + uy * PR.CONTACT; b.vx = d.vx; b.vy = d.vy; b.facing = Math.atan2(-uy, -ux);
       if (dist(d, QB) <= PR.COLLAPSE) { d.tb = t; }      /* driven into the QB: he is free next step */
@@ -1142,6 +1182,7 @@ function createSim(o) {
         if (CV && state.live && d.pos === 'DB' && r.pos !== 'RB') {      /* v0.37 leverage: 1-high man = outside (force him in to the safety), 2-high man = inside and trail underneath, no help = inside */
           const lsc = LIVE_BY_ID[state.live.scheme], out = Math.sign(r.y - MID) || 1, hi = lsc ? lsc.hi : 1;
           if (hi === 1) lev = out * CV.LEV; else { lev = -out * CV.LEV; if (hi === 2) ax = r.x - CV.TRAIL_X; }
+          if (d.lookSh) lev = d.lookSh * out * CV.LEV;      /* v1.50 (BODY.LOOK): a corner shaded inside plays inside leverage, outside plays outside (head-up keeps the coverage's rule) */
         }
         if (MN) { manStep(d, r, ax - r.x - C.MAN_OFF, lev, dt); return; }      /* v0.54 (SIM) */
         if (r.x - LOS < C.MAN_DRIVE_X && r.vx < C.MAN_DRIVE_VX && d.x > r.x + C.MAN_DRIVE_D) { chase(d, r.x + C.MAN_DRIVE_OFF, r.y, Math.max(ms, d.spdFull * (DS ? 1 : C.PRE_DEF)), dt); return; }      /* v0.25 = phone v3.32: drive downhill on a short route */
@@ -1989,7 +2030,7 @@ function createSim(o) {
         let wide = null; if (sd !== 0 && Math.abs(QB.vy) > 2) rushers.forEach(function (e) { if (e.mode === 'qbchase' && Math.sign(e.y - QB.y) === sd && (!wide || (e.y - wide.y) * sd > 0)) wide = e; });
         bodyMove(d, q.x, q.y + (d === wide ? sd * K.CONTAIN : 0), sp, dt, true);
       } else if (BD) { const q = interceptPt(d, QB, d.spdFull * C.QBM.CHASE_K); bodyMove(d, q.x, q.y, d.spdFull * C.QBM.CHASE_K, dt, true); } else moveToward(d, QB.x + QB.vx * 0.3, QB.y + QB.vy * 0.3, d.spdFull * C.QBM.CHASE_K, dt);
-      if (dist(d, QB) <= C.QBM.SACK_R && state.phase === 'live' && state.ball.state === 'held') {
+      if (dist(d, QB) <= (RU && RU.SACK_R ? RU.SACK_R : C.QBM.SACK_R) && state.phase === 'live' && state.ball.state === 'held') {      /* v1.49 (RUSH.SACK_R): the reach at which a rusher gets a hand on him */
         state.contact = { by: d.id, runner: QB.id, t: state.t };      /* v0.62 view only */
         if (CN ? contactTry(d, QB, false) : rng() < clamp(C.QBM.SACK_P + C.TK_DEF_K * (d.rt.def - 5), 0.3, 0.95)) { winner = d; return doSack(); }      /* v0.65: a sack is a tackle on the QB: if he gets hold of him, he is down */
         d.stun = state.t + C.TK_STUN[0] + rng() * (C.TK_STUN[1] - C.TK_STUN[0]); emit('MISSED_TACKLE', { defender: d.id });
