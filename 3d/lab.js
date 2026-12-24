@@ -1152,7 +1152,7 @@
         if (!down) { lab.padClear = true; lab.padHold = 0; } else if (lab.padClear) { lab.padHold += dtReal; if (lab.padHold >= PC_GAME.SKIP_HOLD_S) { lab.padHold = 0; lab.padClear = false; driveSkip(); } }   /* a button that was already down when the screen came up does not count until it was let go */
         if (lab.stage === 'drive' && lab.driveT >= driveN() * PC_GAME.PBP_MS + PC_GAME.DRIVE_END_MS) driveGo();
       }
-      const cam = camNow(); cam.update(lab.sim.state, dtReal);
+      const cam = camNow(); cam.land = lab.lastThrow; cam.update(lab.sim.state, dtReal);      /* v1.69: every camera gets the throw's spot (director.js leads toward it) */
       if (phoneOn()) { const pc = phoneCam(); pc.land = lab.lastThrow; pc.update(lab.sim.state, dtReal); }      /* v1.08 */
       if (PHONE_FULL && (lab.stage === 'play' || lab.stage === 'result')) { const pf = phoneFullCam(); pf.land = lab.lastThrow; pf.update(lab.sim.state, dtReal); drawPhoneFull(pf); }      /* v1.14 */
       else { phoneCanvas(); draw(cam); }

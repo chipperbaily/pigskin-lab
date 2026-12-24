@@ -6,6 +6,7 @@
 const PC_SNAPZ = { pre: 1.25, yac: 1.55, wide: 0.55, out: false, rate: 4 };      /* wide: RT held before the snap (v0.37) */
 function snapZoomStep(cam, state, dt) { const t = state.phase === 'pre' ? (PC_SNAPZ.out ? PC_SNAPZ.wide : PC_SNAPZ.pre) : (state.yac && !state.run && state.ball.state === 'carried' ? PC_SNAPZ.yac : 1);      /* v0.34: after a catch it zooms in on the receiver */ if (cam.zm === undefined) cam.zm = t; cam.zm += (t - cam.zm) * Math.min(1, PC_SNAPZ.rate * dt); }
 function snapZoomSet(cam, state) { cam.zm = state.phase === 'pre' ? PC_SNAPZ.pre : 1; }
+const PC_SIDECAM = { QB_EDGE: 6 };      /* v1.69: how far inside the left edge the SIDE view keeps a QB who holds the ball */
 function makeSideCamera(W, H) {
   const cam = { name: 'SIDE', W: W, H: H, ppy: 17, K: 0.403, camX: 45, cy: 288, zK: 0.95 }; /* K = the phone game's sideways squeeze */
   cam.project = function (x, y, z) {
@@ -15,15 +16,19 @@ function makeSideCamera(W, H) {
   /* sprite facing label for this camera: left, right, toward (the camera) or away */
   cam.facing = function (angle) { return Math.cos(angle) >= 0 ? 'right' : 'left'; };
   cam.depthKey = function (pl) { return pl.y; };
-  cam.update = function (state, dt) {
-    let tx = state.los + 8;
-    if (state.phase !== 'pre') { const b = state.ball; tx = (b.state === 'air' || b.state === 'carried') ? b.x + 4 : state.los + 6; }
+  cam.update = function (state, dt) {      /* v1.69 (#372): WHAT to follow comes from director.js (one director for every view); the lens stays here */
+    const f = playDirector(state, cam.dm || (cam.dm = {}), { lastThrow: cam.land || null });
     snapZoomStep(cam, state, dt);
     const vis = cam.W / (cam.ppy * (cam.zm || 1)), lo = vis / 2 - 8, hi = CFG.FIELD_LEN - vis / 2 + 8;
+    let tx = state.los + 8;
+    if (f.mode !== 'pre') {
+      const b = state.ball; tx = (b.state === 'air' || b.state === 'carried') ? (f.lead ? Math.max(f.ball.x + 4, f.lead.x) : f.ball.x + 4) : state.los + 6;      /* in the air: lead toward the landing (never behind ball + 4) */
+      if (f.mode === 'drop' && f.qb) tx = Math.min(tx, f.qb.x + vis / 2 - PC_SIDECAM.QB_EDGE);      /* the QB holding the ball stays in the picture, QB_EDGE yd inside the left edge (a deep drop, a scramble back) */
+    }
     tx = Math.max(lo, Math.min(hi, tx));
     cam.camX += (tx - cam.camX) * Math.min(1, 3.5 * dt);
   };
-  cam.snapTo = function (state) { cam.camX = state.los + 8; snapZoomSet(cam, state); };
+  cam.snapTo = function (state) { cam.camX = state.los + 8; cam.dm = {}; snapZoomSet(cam, state); };
   /* a stick direction on the screen (right and down positive) -> a direction in the world (x downfield, y across). Side view: the map as drawn, so unchanged. */
   cam.aimDir = function (sx, sy) { return { x: sx, y: sy }; };
   cam.resize = function (w, h) { cam.W = w; cam.H = h; };
@@ -55,9 +60,9 @@ function makeBehindCamera(W, H) {
   cam.aimDir = function (sx, sy) { return { x: -sy, y: sx }; };
   cam.depthKey = function (pl) { return -pl.x; };   /* drawn small to large: far (large x) first */
   cam.update = function (state, dt) {
-    const qb = cam.qbOf(state); if (!qb) return;
+    const f = playDirector(state, cam.dm || (cam.dm = {}), { lastThrow: cam.land || null }), qb = f.qb || cam.qbOf(state); if (!qb) return;      /* v1.69 (#372): what to follow from director.js */
     let tx = qb.x, ty = qb.y;
-    if ((state.run || state.yac) && state.phase !== 'pre' && state.ball.state === 'carried') { tx = state.ball.x; ty = state.ball.y; }      /* v0.9: on a run the camera follows the runner; v0.40: after a catch it follows the receiver the same way */
+    if (f.mode === 'run' || f.mode === 'yac') { tx = f.focus.x; ty = f.focus.y; }      /* v0.9: on a run the camera follows the runner; v0.40: after a catch it follows the receiver the same way */
     else if (state.phase !== 'pre') { const b = state.ball; if (b.state === 'air' || b.state === 'carried') { tx += (b.x - qb.x) * PC_CAM.BALL_PULL; ty += (b.y - qb.y) * PC_CAM.BALL_PULL; } }
     tx -= cam.params.dist; ty = Math.max(PC_CAM.LAT_MIN, Math.min(CFG.FIELD_W - PC_CAM.LAT_MIN, ty));
     if (!cam.ready) { cam.px = tx; cam.py = ty; cam.ready = true; }
@@ -65,7 +70,7 @@ function makeBehindCamera(W, H) {
     snapZoomStep(cam, state, dt); cam.refresh();
   };
   cam.qbOf = function (state) { for (let i = 0; i < state.players.length; i++) if (state.players[i].side === 'off' && state.players[i].pos === 'QB') return state.players[i]; return null; };
-  cam.snapTo = function (state) { const qb = cam.qbOf(state); if (qb) { cam.px = qb.x - cam.params.dist; cam.py = Math.max(PC_CAM.LAT_MIN, Math.min(CFG.FIELD_W - PC_CAM.LAT_MIN, qb.y)); cam.ready = true; } snapZoomSet(cam, state); cam.refresh(); };
+  cam.snapTo = function (state) { cam.dm = {}; const qb = cam.qbOf(state); if (qb) { cam.px = qb.x - cam.params.dist; cam.py = Math.max(PC_CAM.LAT_MIN, Math.min(CFG.FIELD_W - PC_CAM.LAT_MIN, qb.y)); cam.ready = true; } snapZoomSet(cam, state); cam.refresh(); };
   cam.resize = function (w, h) { cam.W = w; cam.H = h; cam.refresh(); };
   cam.refresh();
   return cam;
@@ -84,11 +89,12 @@ function makePhoneSideCamera(W, H) {
   cam.aimDir = function (sx, sy) { return { x: sx, y: sy }; };
   cam.box = function (state) {      /* the world rectangle it wants in view, for this moment of the play */
     const pl = state.players, el = function (p) { return p.side === 'off' && p.pos !== 'OL'; }, b = state.ball;
+    const f = playDirector(state, cam.dm || (cam.dm = {}), { lastThrow: cam.land || null }), car = f.keep.filter(function (k) { return k.who === 'carrier'; })[0];      /* v1.69 (#372): who stays in the picture comes from director.js (f.keep) */
     let pts = [], m = P.MARGIN;
     if (state.phase === 'pre' || state.phase === 'dead') pts = pl.filter(function (p) { return p.side === 'off'; });      /* the formation (and after the whistle, ease back out to the offense) */
-    else if (b.state === 'carried' && (state.run || state.yac || b.carrier)) { const c = pl.find(function (p) { return p.id === b.carrier; }) || b; pts = [{ x: c.x - P.CARRY_X * 0.4, y: c.y - P.CARRY_Y }, { x: c.x + P.CARRY_X, y: c.y + P.CARRY_Y }]; m = 0; }
-    else if (b.state === 'air') { pts = [b, cam.land || b]; m = P.AIR_EXTRA; }      /* cam.land: the throw's spot (the lab sets it) */
-    else pts = pl.filter(el);      /* the dropback: the QB and every eligible, so the routes stay in view as long as they can */
+    else if (car) { pts = [{ x: car.x - P.CARRY_X * 0.4, y: car.y - P.CARRY_Y }, { x: car.x + P.CARRY_X, y: car.y + P.CARRY_Y }]; m = 0; }
+    else if (f.mode === 'air') { pts = f.keep.filter(function (k) { return k.who === 'ball' || k.who === 'land'; }); if (pts.length < 2) pts.push(b); m = P.AIR_EXTRA; }      /* cam.land: the throw's spot (the lab sets it) */
+    else { pts = f.keep.filter(function (k) { return k.who === 'qb' || k.who === 'rec'; }); if (!pts.length) pts = pl.filter(el); }      /* the dropback: the QB and every eligible, so the routes stay in view as long as they can */
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; pts.forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
     return { x0: x0 - m, x1: x1 + m, y0: y0 - m - P.HEAD_Y, y1: y1 + m };      /* HEAD_Y: a figure stands up the screen from his feet, so the top man needs his height (in field yards of this squeezed view) above him */
   };
@@ -98,7 +104,7 @@ function makePhoneSideCamera(W, H) {
     return { s: s, x: (bx.x0 + bx.x1) / 2, y: Math.max(cam.H / 2 / (s * cam.K) - 4, Math.min(CFG.FIELD_W - cam.H / 2 / (s * cam.K) + 4, (bx.y0 + bx.y1) / 2)) };
   };
   cam.update = function (state, dt) { const t = cam.target(state); if (!cam.ready) { cam.s = t.s; cam.camX = t.x; cam.camY = t.y; cam.ready = true; } const k = Math.min(1, P.EASE * dt); cam.s += (t.s - cam.s) * k; cam.camX += (t.x - cam.camX) * k; cam.camY += (t.y - cam.camY) * k; cam.ppy = cam.s; };
-  cam.snapTo = function (state) { cam.ready = false; cam.update(state, 0); };
+  cam.snapTo = function (state) { cam.ready = false; cam.dm = {}; cam.update(state, 0); };
   cam.resize = function (w, h) { cam.W = w; cam.H = h; };
   return cam;
 }
@@ -124,8 +130,8 @@ function makeDefBehindCamera(W, H) {
   cam.aimDir = function (sx, sy) { return { x: sy, y: -sx }; };      /* stick up = toward the offense (-x), stick right = screen right (-y) */
   cam.depthKey = function (pl) { return pl.x; };      /* far (small x) first */
   cam.target = function (state) {
-    const b = state.ball; let tx = state.los + cam.params.spot, ty = b && b.y !== undefined ? b.y : CFG.FIELD_W / 2;
-    if (state.phase !== 'pre' && b && (b.state === 'air' || b.state === 'carried')) { tx = Math.max(b.x + 3, tx - 4); ty = b.y; }
+    const b = state.ball, f = playDirector(state, cam.dm || (cam.dm = {}), { lastThrow: cam.land || null }); let tx = state.los + cam.params.spot, ty = b && b.y !== undefined ? b.y : CFG.FIELD_W / 2;      /* v1.69 (#372): director.js */
+    if (f.mode !== 'pre' && b && (b.state === 'air' || b.state === 'carried')) { tx = Math.max(f.ball.x + 3, tx - 4); ty = f.ball.y; }
     return { x: tx + cam.params.dist, y: Math.max(PC_CAM.LAT_MIN, Math.min(CFG.FIELD_W - PC_CAM.LAT_MIN, ty)) };
   };
   cam.update = function (state, dt) {

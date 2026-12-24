@@ -19,6 +19,7 @@ const CAM3D = {
   LAT_MIN: 10, LAT_LEAD: 3,       /* the camera stays this far in from the sidelines */
 };
 /* ---- L3D 0.2: the TV sideline camera (high on the far sideline, offense going left to right, like a broadcast). RB / V switches BEHIND and TV. ---- */
+const L3D_ROUTES = { ON: true, HELD: 0.85, AIR: 0.35, Q: 1.5 };      /* 1.38: routes after the snap as CLASSIC draws them: the rest of each route while the QB holds it, faded in the air, gone after the catch */
 const L3D_QBFRAME = { ON: true, KEEP: 0.6, EDGE: 0.8, KEEP_V: 0.7 };      /* 1.36: while the QB holds the ball, he stays within KEEP of the half-width of the picture from its middle (BEHIND across, SIDE along), whatever the zoom */
 const L3D_RET = { ON: true, AHEAD: 8, TURN_T: 1.1, TURN_DELAY: 0.25, TV_AHEAD: 0.6 };      /* 1.33 (bulletin #333, lab v1.53 interception returns): the camera frames AHEAD yd in front of the returner and swings round behind him (TURN_T s, from TURN_DELAY s after the pick), so he runs up the screen as an offense does; the side camera leads his way */
 const CAM_TV = {
@@ -34,7 +35,7 @@ const L3D_RUNCATCH = { ON: true, SP: 4, DEEP: 18, T: 0.3, YD: 3 };      /* 1.14 
 const L3D_DRIFT = { ON: true, CELL: 4, LIN0: 0.1, LIN1: 1.1, LIN_ME: 0.4, PACE0: 0.9, PACE1: 1.25, BEND0: 0.12, BEND1: 0.3, BEND_MAX: 3, HIPS: 0.3, HIP_UP: 0.1, HIP_FW: 0.02, HIP_W: 0.2, JOG: 5, FAR_T: 7 };      /* JOG: yd/s a far man jogs back at; FAR_T: at most s */      /* 1.29 between plays: linger LIN0-LIN1 s (shared by men who ended within a CELL-yd square, plus up to LIN_ME of their own), walk at PACE x the old time, on a path bowed BEND x its length (at most BEND_MAX yd); HIPS share walk with hands on hips */
 const L3D_TKLAND = { ON: true, DOWN: 0.75, REACH: 0.55, V: 2.5, MAX: 1.6, T_AFTER: 0.25 };      /* 1.28: the tackler goes down with the runner 3 times in 4 (was half), and lands with his chest across the runner's hips: his hips REACH yd from the runner's, eased at V yd/s, not if over MAX yd away */
 const L3D_STRIDE = { ON: true, FWD: 0.2, BACK: 0.3, FROM: 1.2, RAMP: 1.0, IN: 6, MAXLEN: 0.985 };      /* 1.27: share of the knee bend taken out while running (FWD) or backpedaling (BACK), from FROM yd/s, full RAMP later */
-const L3D_QBTURN = { ON: true, DEG: 32, T0: 0.4, T1: 1.5 };
+const L3D_QBTURN = { ON: true, DEG: 60, T0: 0.3, T1: 1.5 };      /* 1.38: 32 -> 60 deg (lab v1.69: the sim now keeps the QB facing downfield through his longer drop, so this turn is all of it; NFL 9/31/60/64 deg at 0.5/1/1.5/2 s) */
 const L3D_QBCARRY = { ON: true, OUT: 0.26, DN: 0.12, SIDE: 0.05, W: 0.085, MAX_SP: 4.5 };      /* 1.25: the ball OUT yd in front of his chest bone, DN below it, SIDE toward his throwing side, hands W either side; off over MAX_SP yd/s (a scramble: one hand) */
 const L3D_WALK = { MAX: 14, SPEED: 2.8, TIME: 4.2, HURRY: 0.35 };      /* 1.12 (owner: yes to calmer walks; a snap press still hurries them): walk back at about 2.8 yd/s (was 4.5), at most 4.2 s */      /* 1.6: HURRY: a snap press while they walk in hurries them to their spots in 0.35 s instead of snapping */      /* 1.5: between plays: start at most 14 yd out, jog in at about 5.5 yd/s, at most 2.6 s */
 const L3D_LOOK = {
@@ -451,8 +452,20 @@ const V3D = (function () {
     'oline kick step - short right side step': 'kick', 'goalkeeper diving save': 'dive', 'first down - pointing gesture': 'point', 'victory idle': 'cheer', 'victory idle (1)': 'cheer1', 'victory idle (2)': 'cheer2', 'running slide': 'slide' };      /* CALM PASS (owner, Dec 17, 1:36 AM): the big one-off clips (diving tackle, knocked down, spin, interception lunge, beaten defender) are left out: the same dramatic move every time looked silly. Contact is a varied wrap-and-fall instead. */      /* the owner's Mixamo downloads (Dec 17) by file name; other names go by a word in them */
   const LOCO = { back: 2.0, backF: 3.2, backwalk: 0.6, side: 2.8, sideL: 2.8 };      /* 1.0: re-measured from each file's own hips travel when it loads */      /* clips used as movement, with their ground speed in metres a second (from the hips' travel in the files) */
   function clipRole(n) { n = n.toLowerCase(); if (CLIP_FILES[n]) return CLIP_FILES[n]; return null; return /pass|throw/.test(n) ? 'pass' : /hike|snap|center/.test(n) ? 'snap' : /catch|receiv/.test(n) ? 'catch' : /tackl/.test(n) ? 'tackle' : /stance|crouch|three/.test(n) ? 'stance' : /block/.test(n) ? 'block' : null; }
+  function unClips(Q) {      /* 1.38: the baked clips come packed as whole-number deltas (build: tools/3d-online/pack_clips.py; quaternions x10000, hips x100, exact for the stored
+                                 decimals; times as a start and a frame rate): back to three.js clip JSON. A plain (old) bake passes through */
+    if (!Q || !Q.__q) return Q; const out = {};
+    Object.keys(Q.clips).forEach(function (f) { const c = Q.clips[f];
+      out[f] = { name: c[0], duration: c[1], blendMode: c[2], tracks: c[3].map(function (k) {
+        const q = k[1] === 'q', st = q ? 4 : 3, n = k[2], tt = k[3], sc = k[4], dl = k[6], iv = new Array(dl.length);
+        let times = tt; if (tt.length === 2 && tt[1] < 0) { times = new Array(n); for (let i = 0; i < n; i++) times[i] = Math.round((tt[0] + i / -tt[1]) * 1000) / 1000; }
+        for (let j = 0; j < dl.length; j++) iv[j] = dl[j] + (j >= st ? iv[j - st] : 0);
+        const values = new Array(k[5] ? n * st : iv.length); for (let j = 0; j < values.length; j++) values[j] = iv[k[5] ? j % st : j] / sc;
+        return { name: k[0].replace('~', 'mixamorig'), times: times, values: values, type: q ? 'quaternion' : 'vector' }; }) }; });
+    return out;
+  }
   function loadClips() {
-    const BK = typeof L3D_CLIPS_BAKED !== 'undefined' ? L3D_CLIPS_BAKED : null;      /* 1.16 (online copy): the clips already turned into the X Bot's own tracks (V3D.bakeClips), so no FBX files ship */
+    const BK = typeof L3D_CLIPS_BAKED !== 'undefined' ? unClips(L3D_CLIPS_BAKED) : null;      /* 1.16 (online copy): the clips already turned into the X Bot's own tracks (V3D.bakeClips), so no FBX files ship */
     if (!BK && (typeof L3D_CLIPS === 'undefined' || !T.FBXLoader)) return;
     const names = {}; MOD.gltf.scene.traverse(function (o) { names[o.name] = 1; });
     if (BK) { MOD.baked = {}; Object.keys(BK).forEach(function (file) { MOD.baked[file] = 1; }); }
@@ -841,6 +854,7 @@ const V3D = (function () {
      half the time. So, on the visible model, a man who is slow (under 2 yd/s) and not falling, diving, catching or throwing gets:
      breathing (chest pitch, 3.4-4.4 s a breath, deeper after he has been running), a slow weight shift (side lean, 6-9 s), and a slight head bob against it.
      Each man has his own rhythm (from his id), so a line of players never moves in step. Down on the grass: heavier breathing only. */
+  const lfU = new T.Vector3(), L3D_QBLIFE = { ON: true, FROM: 1.0, RAMP: 0.6, PERIOD: 1.9, SCAN: 0.55 };      /* 1.38: the QB's pocket life: from FROM s of holding it, a scan of +-SCAN rad (head, neck, chest) */
   const LIFE = { BR: 0.05, BR_HARD: 0.1, SW: 0.1, HEAD: 0.05, NK: 0.1, NO: /dive|catch|pass|qthrow|snap|tackle|roll|spin|getup|upB|upF|fallF|intercept|slide|cheer|point/ }, lfQ = new T.Quaternion(), lfA = new T.Vector3(), lfF = new T.Vector3(), lfB = new T.Quaternion();
   const lfPI = { s1: new T.Quaternion(), s2: new T.Quaternion(), neck: new T.Quaternion(), head: new T.Quaternion() }, lfAx = new T.Vector3(), lfQ2 = new T.Quaternion();
   function lfRot(bn, pinv, ax, ang) { if (!bn || Math.abs(ang) < 1e-5) return; lfAx.copy(ax).applyQuaternion(pinv); lfQ2.setFromAxisAngle(lfAx, ang); bn.quaternion.premultiply(lfQ2); }      /* a turn about a world axis, done in the parent's frame (no matrix updates per turn: this runs for every man every frame) */
@@ -849,7 +863,7 @@ const V3D = (function () {
     if (!d.lfB) { const g = function (n) { return P.obj.getObjectByName('pp_' + n); }; d.lfB = { s1: g('Spine1'), s2: g('Spine2'), neck: g('Neck'), head: g('Head') }; d.lfPh = (idSeed % 97) / 97 * 6.28; d.lfBr = 3.4 + (idSeed % 11) / 10; d.lfSw = 4 + (idSeed % 7) / 3; d.lfHard = 0; }
     const sp = d.rs || 0, role = d.oneW > 0.5 ? d.oneRole || '' : '', downClip = /down/.test(role) || (d.fall || 0) > 0.5;
     d.lfHard = Math.max(0, Math.min(1, d.lfHard + (sp > 4 ? 0.25 : -0.05) * dt));      /* winded after a run: deeper breaths for a while */
-    const want = downClip ? 1 : LIFE.NO.test(role) || (d.fall || 0) > 0.1 ? 0 : Math.max(0, Math.min(1, (2 - sp) / 1.5));
+    const qbH = L3D_QBLIFE.ON && (d.qbHoldT || 0) > 0 && (role === 'pass' || role === ''), want = downClip ? 1 : qbH ? Math.max(0, Math.min(1, (3 - sp) / 1.5)) : LIFE.NO.test(role) || (d.fall || 0) > 0.1 ? 0 : Math.max(0, Math.min(1, (2 - sp) / 1.5));      /* 1.38: a QB holding the ball breathes and shifts too (he stood like a statue on a long hold) */
     d.lfW = (d.lfW || 0) + (want - (d.lfW || 0)) * Math.min(1, 4 * dt); if (d.lfW < 0.02) return;
     const L = d.lfB; if (!L.s1) return;
     const t = realNow() / 1000, W = d.lfW, br = Math.sin(t * 6.283 / d.lfBr + d.lfPh), sw = Math.sin(t * 6.283 / d.lfSw + d.lfPh * 1.7), amp = LIFE.BR + (LIFE.BR_HARD - LIFE.BR) * d.lfHard;
@@ -861,6 +875,8 @@ const V3D = (function () {
       const n1 = Math.sin(t * 4.1 + d.lfPh) * 0.5 + Math.sin(t * 2.3 + d.lfPh * 2.1) * 0.35 + Math.sin(t * 6.7 + d.lfPh * 0.7) * 0.15, n2 = Math.sin(t * 3.3 + d.lfPh * 1.3) * 0.6 + Math.sin(t * 5.9 + d.lfPh) * 0.4;      /* small restless neck movement (a few overlapping rhythms, never repeating exactly) */
       lfRot(L.neck, lfPI.neck, lfA, n1 * LIFE.NK * W); lfRot(L.neck, lfPI.neck, lfF, n2 * LIFE.NK * 0.6 * W);
       lfRot(L.head, lfPI.head, lfF, -sw * LIFE.SW * 0.7 * W); lfRot(L.head, lfPI.head, lfA, br * LIFE.HEAD * W * 0.5);      /* the head stays level against the lean, and nods a little with the breath */
+      if (qbH) { const Q = L3D_QBLIFE, ramp = Math.max(0, Math.min(1, (d.qbHoldT - Q.FROM) / Q.RAMP)), sc = (Math.sin(t * 6.283 / Q.PERIOD + d.lfPh) * 0.75 + Math.sin(t * 6.283 / (Q.PERIOD * 0.53) + d.lfPh * 2.3) * 0.25) * Q.SCAN * ramp * W;
+        lfU.set(0, 0, 1).applyQuaternion(lfB); lfRot(L.s2, lfPI.s2, lfU, sc * 0.25); lfRot(L.neck, lfPI.neck, lfU, sc * 0.35); lfRot(L.head, lfPI.head, lfU, sc * 0.4); }      /* 1.38: his eyes go across the field, the shoulders a little with them, while he waits */
     }
     L.s1.updateMatrixWorld(true);      /* once, for the whole upper body */
   }
@@ -1769,6 +1785,8 @@ const V3D = (function () {
       }
       if (live && pl.side === 'off' && !state.run && (pl.pos === 'OL' || pl.mode === 'pblock') && (state.ball.state === 'held' || state.ball.state === 'snap')) { const o3 = angDiff(want, 0); if (Math.abs(o3) > L3D_BLKFACE.LIM_PASS) want = Math.sign(o3) * L3D_BLKFACE.LIM_PASS; }      /* 1.12 (owner's film 18:23, "spinning olineman"): in pass protection he sets back facing the rush; he never turns to face the way he retreats */
       if (d.tkFace && !live && realNow() - d.tkFace.t < 150) { want = d.tkFace.a; turnK = 10; }
+      if (pl === qb) { const hold = live && pl.side === 'off' && state.ball.state === 'held' && !state.run && (ev.throwT === null || ev.throwT === undefined) && pl.act !== 'throw' && pl.act !== 'pump';
+        d.qbHoldT = hold ? (d.qbHoldT || 0) + dt : 0; }      /* 1.38: how long the QB has held it without throwing (his pocket life) */
       if (L3D_QBTURN.ON && live && pl === qb && pl.side === 'off' && state.ball.state === 'held' && !state.run && (ev.throwT === null || ev.throwT === undefined) && pl.act !== 'throw' && pl.act !== 'pump' && sp < 4.5) {      /* 1.32 (NFL tracking, #327 C: a dropping QB turns his shoulders to his throwing side, 9 deg at 0.5 s, 31 at 1 s, 60 at 1.5-2 s; ours reached 26 / 38 / 34): extra turn to his right, easing in */
         const u = Math.max(0, Math.min(1, (state.t - L3D_QBTURN.T0) / (L3D_QBTURN.T1 - L3D_QBTURN.T0))); want -= L3D_QBTURN.DEG * Math.PI / 180 * u * u * (3 - 2 * u); }
       if (state !== lastState) d.yaw = want; else { let st = angDiff(want, d.yaw) * Math.min(1, turnK * dt); if ((live || (L3D_TURNCAP.DEAD && state.phase === 'dead')) && pl !== qb && L3D_TURNCAP.ON) { let rt = L3D_TURNCAP.RATE; for (let bi = 0; bi < L3D_TURNCAP.BY_SPEED.length; bi++) if (sp < L3D_TURNCAP.BY_SPEED[bi][0]) { rt = L3D_TURNCAP.BY_SPEED[bi][1]; break; } const mx = rt * dt; st = Math.max(-mx, Math.min(mx, st)); } d.yaw += st; }      /* 1.10 (report card: 20 spins of more than 190 degrees in 0.6 s): a slow man turns at most TURNCAP.RATE rad/s, so turning round to chase reads as a turn, not a spin */
@@ -2064,11 +2082,18 @@ const V3D = (function () {
     const keep = {};
     if (opt.showRoutes && state.phase !== 'dead') state.targets.forEach(function (id, i) {
       const r = byId[id]; if (!r || !r.route) return;
-      const pts = r.route.map(function (p) { return [p.x, p.y]; });
+      const bs = state.ball.state, live = state.phase === 'live';
+      if (L3D_ROUTES.ON && live && bs !== 'held' && bs !== 'snap' && bs !== 'air') return;      /* 1.38 (as CLASSIC and the lab do): gone after the catch */
+      let pts = r.route.map(function (p) { return [p.x, p.y]; });
       if (r.cont) { const a = r.route[r.route.length - 2], b = r.route[r.route.length - 1]; pts.push([b.x + (b.x - a.x) * 0.8, b.y + (b.y - a.y) * 0.8]); }
+      if (L3D_ROUTES.ON && live && pts.length > 1) {      /* 1.38: after the snap only what he still has to run: from where he is (to the nearest yard and a half) through the rest of the breaks */
+        let bi = 0, bd = 1e9; for (let k = 0; k + 1 < pts.length; k++) { const ax = pts[k][0], ay = pts[k][1], ex = pts[k + 1][0] - ax, ey = pts[k + 1][1] - ay, L2 = ex * ex + ey * ey || 1,
+          u = Math.max(0, Math.min(1, ((r.x - ax) * ex + (r.y - ay) * ey) / L2)), dd = Math.hypot(ax + ex * u - r.x, ay + ey * u - r.y); if (dd < bd) { bd = dd; bi = k; } }
+        const q = L3D_ROUTES.Q; pts = [[Math.round(r.x / q) * q, Math.round(r.y / q) * q]].concat(pts.slice(bi + 1));
+        if (pts.length < 2) return; }
       const col = GLYPH_COL[INPUT_MAP.padGlyphs[i]] || '#cccccc', key = id + '|' + col + '|' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(';');
       if (!M.routes[key]) M.routes[key] = routeMesh(pts, col);
-      const m = M.routes[key]; m.visible = true; m.material.opacity = state.phase === 'pre' ? 0.95 : Math.max(0.22, 0.7 - 0.12 * state.t); keep[key] = 1;
+      const m = M.routes[key]; m.visible = true; m.material.opacity = state.phase === 'pre' ? 0.95 : L3D_ROUTES.ON ? (state.ball.state === 'air' ? L3D_ROUTES.AIR : L3D_ROUTES.HELD) : Math.max(0.22, 0.7 - 0.12 * state.t); keep[key] = 1;
     });
     /* 1.6 (owner: "on a run play, show the planned route for the runner"): the back's path, dashed like a route: from his spot to the mesh (the handoff), through the hole, and 7 yd on.
        From the run play's own numbers (CFG.RUNPLAYS: mesh, hole), so it is what the play is drawn up to do; after the handoff the runner goes where you steer. */
@@ -2198,7 +2223,8 @@ const V3D = (function () {
     /* tags over the receivers' heads: bigger than the 2D ones so they read far away */
     if (!state.run && !(L3D_RET.ON && state.ret)) state.targets.forEach(function (id, i) {      /* 1.33: not over the offense while a pick is run back */
       const r = byId[id]; if (!r) return; const b = bodies[id], top = b ? b.userData.H + 0.55 : 2.6;
-      const p = scr(r.x, r.y, top, W, H); if (p.hide) return;
+      const ld = b && b.userData.lastDrawn && b.userData.lastDrawn.st === state ? b.userData.lastDrawn : null, sp2 = ld && b.userData.sep ? b.userData.sep : { x: 0, y: 0 };      /* 1.38: over the man as he's drawn (while they walk in, his new spot was ahead of him) */
+      const p = scr(ld ? ld.x + sp2.x : r.x, ld ? ld.y + sp2.y : r.y, top, W, H); if (p.hide) return;
       const col = GLYPH_COL[INPUT_MAP.padGlyphs[i]] || '#ccc', held = opt.holding && opt.holding.target === i, g = opt.glyphs[i];
       ctx.save(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, 7); ctx.fill();
       ctx.lineWidth = held ? 3.5 : 2; ctx.strokeStyle = held ? (opt.holding.lob ? '#fff' : '#000') : '#101828'; ctx.stroke();
@@ -2452,7 +2478,7 @@ const V3D = (function () {
   }
   function memory() { return R ? { geometries: R.info.memory.geometries, textures: R.info.memory.textures, programs: R.info.programs ? R.info.programs.length : 0, calls: R.info.render.calls } : null; }
   function jmpOff(j) { const k = Math.min(1, (realNow() - j.t0) / 350), e = 1 - k * k * (3 - 2 * k); return { x: j.x * e, y: j.y * e }; }      /* 1.6 (owner: "they should already be back on the line after a replay"): set when an instant replay closes; the next play's players start on their spots */
-  return { camPos: function () { return camera ? [+camera.position.x.toFixed(4), +camera.position.y.toFixed(4), +camera.position.z.toFixed(4), +camera.zoom.toFixed(4)] : null; }, source: function (fn) { SRC = fn; }, mount: mount, dispose: dispose, memory: memory, ready: function () { return !!MOD.ready; }, failed: function () { return failed; }, setView: function (v) { view = v === 'side' ? 'tv' : 'behind'; }, project: function (x, y, z) { return scr(x, y, z || 0, hudW, hudH); }, clipFeet: function (role) { const c = MOD.foot[role]; if (!c) return null; const m = T.SkeletonUtils.clone(MOD.gltf.scene), mx = new T.AnimationMixer(m); mx.clipAction(c).play(); const L = bone(m, 'LeftToeBase'), Rb = bone(m, 'RightToeBase'), H = bone(m, 'Hips'), v = new T.Vector3(), out = [];
+  return { camPos: function () { return camera ? [+camera.position.x.toFixed(4), +camera.position.y.toFixed(4), +camera.position.z.toFixed(4), +camera.zoom.toFixed(4)] : null; }, source: function (fn) { SRC = fn; }, mount: mount, dispose: dispose, memory: memory, ready: function () { return !!MOD.ready; }, failed: function () { return failed; }, setView: function (v) { view = v === 'side' ? 'tv' : 'behind'; }, setFlip: function (on) { set.flip = !!on; }, flipped: function () { return !!set.flip; }, project: function (x, y, z) { return scr(x, y, z || 0, hudW, hudH); }, clipFeet: function (role) { const c = MOD.foot[role]; if (!c) return null; const m = T.SkeletonUtils.clone(MOD.gltf.scene), mx = new T.AnimationMixer(m); mx.clipAction(c).play(); const L = bone(m, 'LeftToeBase'), Rb = bone(m, 'RightToeBase'), H = bone(m, 'Hips'), v = new T.Vector3(), out = [];
       for (let t = 0; t <= c.duration; t += 1 / 30) { mx.setTime(t); m.updateMatrixWorld(true); const l = L.getWorldPosition(new T.Vector3()), r = Rb.getWorldPosition(new T.Vector3()), h = H.getWorldPosition(new T.Vector3()); out.push([+t.toFixed(2), +l.x.toFixed(2), +l.y.toFixed(2), +l.z.toFixed(2), +r.x.toFixed(2), +r.y.toFixed(2), +r.z.toFixed(2), +h.x.toFixed(2), +h.y.toFixed(2), +h.z.toFixed(2)]); } return out; },
     pose: function (o) { dbgPose = o; }, gest: function (o) { dbgGest = o; }, roles: function (ids) { const r = {}; (ids || Object.keys(bodies)).forEach(function (id) { const d = bodies[id] && bodies[id].userData; if (d) r[id] = { one: d.oneRole, w: +(d.oneW || 0).toFixed(2), tk: +(d.tuckW || 0).toFixed(2), rs: +(d.rs || 0).toFixed(1), wrap: d.wrapR || null, pin: !!d.pin, fall: d.fall || 0, rag: !!d.rag, z: +bodies[id].position.z.toFixed(2), hk: +(d.hitK || 0).toFixed(2), hoff: +(d.hitOff || 0).toFixed(2), brx: d.body ? +d.body.rotation.x.toFixed(2) : null, bry: d.body ? +d.body.rotation.y.toFixed(2) : null, jmp: d.jmp ? 1 : 0, ov: d.ovRole || null }; }); return r; }, yaws: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.yaw !== undefined) r[id] = +d.yaw.toFixed(3); } return r; }, ctr: function (id, move) { ev.ctr = ev.ctr || {}; const st = LAB() && LAB().sim.state; ev.ctr[id] = { t: st ? st.t : 0, move: move || 'speed' }; }, sig: function () { const r = {}; for (const id in bodies) { const d = bodies[id].userData; if (d && d.gsW > 0.3 && d.gsLast) r[id] = d.gsLast.kind; } return r; }, noWalk: function () { noWalk = true; Object.keys(bodies).forEach(function (k) { const d = bodies[k].userData; if (d) { d.walk = null; d.wOff = null; } }); }, walking: walking, dbgWalk: dbgWalk, hurry: hurry, setEvents: function (o) { evSrc = o; }, camera: function () { return camera; }, geoCache: geoCache, camAt: function (o) { camOverride = o; }, perf: function () { return PERF_LOG.list.slice(); }, camTest: function (o) { camTest = o; }, flags: function () { return { cur: FLAGS.cur.slice(), prev: FLAGS.prev.slice() }; }, kp: function () {      /* 1.25 test hook (video measuring): per body the drawn joints in world yards, z up: head, L/R shoulder, elbow, wrist, hip, knee, ankle */
       const r = {}, v = new THREE.Vector3(), N = ['Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
