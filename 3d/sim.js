@@ -473,6 +473,8 @@ function createSim(o) {
     if (state.phase !== 'live' || state.ball.state !== 'held') return;
     if (!(isFinite(a.x) && isFinite(a.y))) return;
     const bullet = a.kind === 'bullet', p = clampSpot(+a.x, +a.y, bullet, false, a.power);
+    const PH = a.help && CT && CT.PULL && CT.PULL.ON ? CT.PULL : null;      /* v1.71 (#381, CATCH.PULL): an aimed throw sent with help (NEW's PULL) that lands within R yd of where a receiver will be goes to him */
+    if (PH) { let hb = null, hd = PH.R; recs.forEach(function (r) { if (r.rtype === 'BLOCK' && r.mode !== 'route') return; const q = dist(leadSpot(r, bullet, a.power), p); if (q <= hd) { hd = q; hb = r; } }); if (hb) { launch(hb, leadSpot(hb, bullet, a.power), bullet, a.scheme === undefined ? 2 : a.scheme, false, a.power); return; } }
     launch(null, p, bullet, a.scheme === undefined ? 2 : a.scheme, true, a.power);
     if (a.junk && C.BODY && C.BODY.JUNK && thr) thr.junk = true;      /* v1.25 (SIM, BODY.JUNK): a ball thrown away (into the ground at a man's feet, or out of bounds) is thrown so nobody can catch it */
   }
@@ -1322,9 +1324,10 @@ function createSim(o) {
     const lungeK = function (q) { return q <= CT.REACH ? 1 : 1 - CT.LUNGE_K * (q - CT.REACH) / CT.LUNGE; };
     const hgtK = function (p) { return H === null || p.reach === undefined ? 1 : clamp(1 - CT.HIGH_K * Math.max(0, H - p.reach) - CT.LOW_K * Math.max(0, CT.COMF - H), 0.2, 1); };      /* v0.64: a jump or a scoop is harder */
     const hpK = function (d) { return H === null || !rec || d.top === undefined || H <= Math.min(rec.reach, d.reach) ? 1 : clamp(1 + CT.HP_K * (d.top - rec.top), 0.3, 1.7); };      /* v0.64: a high ball goes to whoever gets higher */
+    const ID = CT.INTD && CT.INTD.ON ? CT.INTD : null, dB = ID ? clamp((L.x - state.los - ID.FROM) * ID.K, 0, ID.MAX) : 0;      /* v1.70 (CATCH.INTD): on a ball thrown past FROM air yards, a defender in position catches more of what he gets his hands on (K a yard, up to MAX): he has had time to find it. NFL 2023: about 1 interception to 4.3 balls defended (the lab had 1 to 8), and picks on 10+ yd balls 4.7-5.1% (lab 1.3-2.7%) */
     const first = ds.find(function (e) { return e.saw && e.q <= RM; });
     if (first && (!rec || first.q <= rq - CT.INT_EDGE)) {      /* he is there first: his ball */
-      const pk = clamp((rec ? CT.INT_HANDS : CT.INT_FREE) + CT.INT_DEF * (dr(first.d) - 5), 0.05, 0.9) * lungeK(first.q) * hgtK(first.d);
+      const pk = clamp((rec ? CT.INT_HANDS : CT.INT_FREE) + dB + CT.INT_DEF * (dr(first.d) - 5), 0.05, 0.9) * lungeK(first.q) * hgtK(first.d);
       if (rng() < pk) return intercept(first.d);
       return incomplete(rec ? 'BROKEN_UP' : why0, first.d);
     }
@@ -1332,7 +1335,7 @@ function createSim(o) {
     for (let i = 0; i < ds.length; i++) {      /* defenders at the catch point try to get it out, the nearest first */
       const e = ds[i]; if (e.ta >= CT.SECURE) continue;      /* he gets to the catch while it is being secured */
       const p = clamp(CT.PBU + CT.PBU_DEF * (dr(e.d) - 5), 0.05, 0.95) * Math.pow(1 - e.ta / CT.SECURE, CT.LATE_POW || 1) * (e.saw ? 1 : CT.PBU_BLIND) * hpK(e.d);
-      if (rng() < p) { if (e.saw && e.q <= RM && e.q - rq < CT.INT_EDGE && rng() < CT.TIP) return intercept(e.d); return incomplete('BROKEN_UP', e.d); }
+      if (rng() < p) { if (e.saw && e.q <= RM && e.q - rq < CT.INT_EDGE && rng() < CT.TIP + dB) return intercept(e.d); return incomplete('BROKEN_UP', e.d); }
     }
     const lk = lungeK(rq), hk = hgtK(rec);
     let pc = clamp(CT.HANDS + CT.HANDS_K * (rec.cat - 5), 0.5, 0.99) * lk * hk;

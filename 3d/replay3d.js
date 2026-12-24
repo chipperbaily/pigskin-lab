@@ -31,6 +31,7 @@ const RP3D = (function () {
   function stepTo(n) { build(); while (RP.i < n && stepOne()) {} }      /* stepping back = rebuild and run forward (a play is under 1,500 steps) */
 
   function open(F, name) {
+    if (F && F.setup && F.steps && window.__l3dPack) { if (__l3dPack.watch(F, name)) toast('PACK FILM: ' + (F.note || name || '')); return; }      /* L3D 1.39 (#385): a film from the lab's PACK mode plays back through the pack (labdoor3d.js) */
     if (!F || !F.film || !F.film.config || typeof createSim === 'undefined') { toast('NOT A FILM FILE: ' + (name || '')); return; }
     const S = window.__lab && window.__lab.settings && window.__lab.settings(); if (!RP.on && S) RP.view0 = S.camView;      /* put the lab's view back on close */
     RP.F = F; RP.name = name || ''; RP.on = true; RP.paused = false; build();
@@ -147,9 +148,11 @@ const RP3D = (function () {
   setInterval(function () {
     const lab = window.__lab; if (!lab) return;
     if (lab.stage !== IR.stage) { IR.stage = lab.stage;
-      if (lab.stage === 'result' && IR.on && !RP.on && lab.filmSim && lab.filmSim.film) { try { const r = lab.last && lab.last.play, why = bigPlay(r); if (why) { IR.F = { ver: typeof PC_VERSION !== 'undefined' ? PC_VERSION : '', note: 'INSTANT REPLAY: ' + why, film: JSON.parse(JSON.stringify(lab.filmSim.film())), result: lab.last }; IR.due = performance.now() + 1700; } } catch (e) {} } }
+      if (lab.stage === 'result' && IR.on && !RP.on && lab.filmSim && lab.filmSim.pack && window.__l3dPack) { try { const r = lab.last && lab.last.play, why = bigPlay(r); if (why) { IR.F = { pack: lab.filmSim.film(), note: 'INSTANT REPLAY: ' + why }; IR.due = performance.now() + 1700; } } catch (e) {} }      /* 1.39: a pack play's instant replay goes through the pack */
+      else if (lab.stage === 'result' && IR.on && !RP.on && lab.filmSim && lab.filmSim.film) { try { const r = lab.last && lab.last.play, why = bigPlay(r); if (why) { IR.F = { ver: typeof PC_VERSION !== 'undefined' ? PC_VERSION : '', note: 'INSTANT REPLAY: ' + why, film: JSON.parse(JSON.stringify(lab.filmSim.film())), result: lab.last }; IR.due = performance.now() + 1700; } } catch (e) {} } }
     if (IR.F && IR.due && performance.now() > IR.due) { const F = IR.F; IR.F = null; IR.due = 0;
       if (RP.on || !(lab.sim && (lab.sim.state.phase === 'pre' || lab.sim.state.phase === 'dead'))) return;      /* he already snapped the next one: skip it */
+      if (F.pack) { __l3dPack.watch(F.pack, F.note.replace('INSTANT REPLAY: ', 'INSTANT REPLAY: '), { from: 3.6, speed: 0.5 }); return; }
       open(F, 'INSTANT REPLAY'); RP.auto = true; RP.cam = 'ORBIT'; RP.speed = 0.5; RP.orb = { yaw: (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 0.8), pitch: 0.32, dist: 15 };
       const f = F.film, start = Math.max(0, f.n - Math.round(3.6 / f.config.DT)); while (RP.i < start && stepOne()) {} }      /* the last 3.6 s of the play */
   }, 100);

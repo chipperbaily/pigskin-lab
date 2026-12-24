@@ -1,3 +1,4 @@
+Object.assign(DEFAULT_SETTINGS, { host: 'LAB', packPlay: 'RANDOM', packDef: 'RANDOM', packPocket: 'NORMAL' });      /* v1.72 (#385): PLAYS RUN ON (LAB / PACK) and the pack's play, defense and pocket (kept in the lab, so the pack's config stays as built) */
 /* lab.js - glue: the loop, stages, settings panel, HUD, debug strip. Owns the real-time clock; the sim only gets fixed steps. */
 (function () {
   const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
@@ -34,6 +35,16 @@
   /* v1.16 PASS STYLE (SETTINGS > CONTROLS, the phone page's PASS button, or &pass= in the link): TAGS = tap a receiver's tag (hold = lob); PULL = the phone game's pull-back: press the QB, drag away from where
      the ball should go, let go to throw (it lands where the ring is); BUTTONS = a controller face-button diamond (Y top, X left, B right, A bottom, RB above), tap = bullet, hold = lob. */
   const tch = { ptrs: {}, stick: null, tagHold: null, pull: null, q: [] };
+  /* v1.72 (#385): with PLAYS RUN ON = PACK the touches go to the pack's own touch controls (PPNEW.touch, the phone's set and numbers); the lab keeps only its buttons and the pad's drawing */
+  function packTouchOn() { return !!(lab.sim && lab.sim.pack && window.PPNEW && PPNEW.touch) && !defMode(); }
+  function packTouch() {
+    if (lab.packT && lab.packTcv === cv) return lab.packT;
+    const view = { project: function (x, y, z) { const cm = lab.drawCam || camNow(), p0 = cm.project(x, y, z || 0); if (p0.hide || !lab.v2s) return { hide: true }; const p = lab.v2s(p0.x, p0.y), kk = cv.width / TW(); return { x: p.x * kk, y: p.y * kk, hide: false }; },
+      aimDir: function (sx, sy) { const cm = lab.drawCam || camNow(); return cm.aimDir ? cm.aimDir(sx, sy) : { x: sx, y: sy }; } };
+    lab.packT = PPNEW.touch({ view: view, canvas: cv }); lab.packTcv = cv; return lab.packT;
+  }
+  function packCtx() { const st = lab.sim.state, ps = pStyle(); return { state: st, pre: st.phase === 'pre', live: st.phase === 'live', pass: ps === 'TAGS' ? 'TAGS' : ps, camera: settings.camView === 'behind' ? 'behind' : 'side', t: performance.now() }; }
+  function packEv(e) { return { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() }; }
   function pStyle() { return PASS_STYLES.indexOf(settings.passStyle) >= 0 ? settings.passStyle : 'TAGS'; }
   function TW() { return PHONE_FULL ? window.innerWidth : W; } function TH() { return PHONE_FULL ? window.innerHeight : H; }      /* v1.14: the touch space (the phone page works in CSS px) */
   function cvPt(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * TW() / r.width, y: (e.clientY - r.top) * TH() / r.height }; }
@@ -74,6 +85,9 @@
   cv.addEventListener('pointerdown', function (e) {
     if (!touchOn()) return; const pt = cvPt(e), st = lab.sim.state, now = performance.now() / 1000; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
     const b = inBtn(pt); if (b) { tch.q.push({ k: 'btn', id: b.id }); return; }
+    if (packTouchOn()) { const T = packTouch();      /* v1.72: the pack's touch controls; the pad's buttons are the lab's drawing, their press is the pack's */
+      if (pStyle() === 'BUTTONS' && passLive()) { const pb = padAt(pt); if (pb) { T.padDown(pb.i, performance.now()); tch.tagHold = { i: pb.i, t0: now, btn: true }; tch.ptrs[e.pointerId] = { k: 'ppad', i: pb.i }; return; } }
+      if (T.down(packEv(e), packCtx())) tch.ptrs[e.pointerId] = { k: 'pack' }; return; }
     if (defMode() && st.phase === 'pre') { const d = defAt(pt); if (d) { tch.q.push({ k: 'pick', id: d.id }); tch.ptrs[e.pointerId] = { k: 'drag', id: d.id, x: pt.x, y: pt.y }; return; } }
     if (pStyle() === 'PULL' && !defMode() && st.phase === 'pre') { const q = qbScreen(); if ((q && Math.hypot(pt.x - q.p.x, pt.y - q.p.y) <= TOUCH_K.PULL_R * pullK()) || pt.x >= TW() * TOUCH_K.LEFT) { tch.ptrs[e.pointerId] = { k: 'pull', pre: true, snapped: false, x0: pt.x, y0: pt.y, x: pt.x, y: pt.y }; tch.pull = tch.ptrs[e.pointerId]; return; } }      /* v1.17: in PULL, dragging the QB (or the right side) before the snap snaps the ball, and the same drag aims, as in the phone game */
     if (passLive()) { const ps = pStyle();
@@ -83,9 +97,11 @@
     if (pt.x < TW() * TOUCH_K.LEFT || st.phase === 'pre') { tch.ptrs[e.pointerId] = { k: 'stick', x0: pt.x, y0: pt.y, x: pt.x, y: pt.y, t0: now }; tch.stick = tch.ptrs[e.pointerId]; return; }
     tch.ptrs[e.pointerId] = { k: 'tap', t0: now };
   }, { passive: false });
-  cv.addEventListener('pointermove', function (e) { const p = tch.ptrs[e.pointerId]; if (!p) return; const pt = cvPt(e); if (p.k === 'pull') { p.x = pt.x; p.y = pt.y; if (p.pre && !p.snapped && Math.hypot(p.x - p.x0, p.y - p.y0) >= TOUCH_K.PULL_SNAP * pullK()) { p.snapped = true; tch.q.push({ k: 'btn', id: 'SNAP' }); } return; } if (p.k === 'stick' || p.k === 'drag') { p.dx = pt.x - p.x; p.dy = pt.y - p.y; p.x = pt.x; p.y = pt.y; if (p.k === 'drag') tch.q.push({ k: 'dragmv', id: p.id, dx: p.dx, dy: p.dy }); } });
+  cv.addEventListener('pointermove', function (e) { const p = tch.ptrs[e.pointerId]; if (!p) return; if (p.k === 'pack') { packTouch().move(packEv(e), packCtx()); return; } const pt = cvPt(e); if (p.k === 'pull') { p.x = pt.x; p.y = pt.y; if (p.pre && !p.snapped && Math.hypot(p.x - p.x0, p.y - p.y0) >= TOUCH_K.PULL_SNAP * pullK()) { p.snapped = true; tch.q.push({ k: 'btn', id: 'SNAP' }); } return; } if (p.k === 'stick' || p.k === 'drag') { p.dx = pt.x - p.x; p.dy = pt.y - p.y; p.x = pt.x; p.y = pt.y; if (p.k === 'drag') tch.q.push({ k: 'dragmv', id: p.id, dx: p.dx, dy: p.dy }); } });
   function ptrEnd(e) {
     const p = tch.ptrs[e.pointerId]; if (!p) return; delete tch.ptrs[e.pointerId]; const now = performance.now() / 1000;
+    if (p.k === 'pack') { if (packTouchOn()) packTouch().up(packEv(e), packCtx()); return; }
+    if (p.k === 'ppad') { tch.tagHold = null; if (packTouchOn()) packTouch().padUp(p.i, performance.now(), packCtx()); return; }
     if (p.k === 'pull') { if (p.pre && !p.snapped) { tch.q.push({ k: 'btn', id: 'SNAP' }); if (tch.pull === p) tch.pull = null; return; }      /* a press with no drag just snaps (then press again to aim), as in the phone game */
       const L = pullLand(p); if (L) tch.q.push({ k: 'throwat', x: L.x, y: L.y, kind: L.kind, t0: now }); if (tch.pull === p) tch.pull = null; return; }
     if (p.k === 'tag') { tch.q.push({ k: 'throw', i: p.i, lob: now - p.t0 >= (settings.holdTime || 0.25) }); tch.tagHold = null; }
@@ -109,6 +125,9 @@
       else if (a.k === 'tap' && st.phase === 'live') { if (defMode()) out.actions.push({ t: 'DSWITCH' }); else if (st.run || st.yac) out.actions.push({ t: 'JUKE' }); }
     });
     tch.q = keep;
+    if (packTouchOn()) { const o = packTouch().poll(packCtx()); lab.packMarks = o.marks;      /* v1.72: the pack's touch actions (its stick only while a thumb is on it, so the pad and keys still move him) */
+      o.actions.forEach(function (a) { if ((a.t === 'QBMOVE' || a.t === 'STEER') && !o.stick) return; out.actions.push(a); }); if (o.snap) out.actions.push({ t: 'SNAP' }); return; }
+    lab.packMarks = null;
     const v = stickDir(); if (v && st.phase === 'live') { if (defMode()) out.actions.push({ t: 'DMOVE', x: v.x, y: v.y }); else if (st.run || st.yac) out.actions.push({ t: 'STEER', x: v.x, y: v.y }); else out.actions.push({ t: 'QBMOVE', x: v.x, y: v.y }); }
   }
   function defCallName(st) { const lv = (lab.dShadow && lab.dShadow.live) || st.live, sc = lv && lv.scheme; return (sc && LIVE_BY_ID[sc] ? LIVE_BY_ID[sc].name : (DEFENSE_NAMES[lab.di] || '?')) + (isFull() && !lab.liveSel ? ' (RANDOM)' : '') + (lab.dSpy ? ' + SPY' : ''); }
@@ -128,7 +147,7 @@
     ctx.restore();
     lab.v2s = function (x, y) { return { x: x, y: y + B }; }; lab.drawCam = pc; lab.viewBox = { x: 0, y: B, w: w, h: h - B };
     ctx.fillStyle = 'rgba(10,16,34,.94)'; ctx.fillRect(0, 0, w, B); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 12px monospace'; ctx.fillStyle = '#ffd400';
-    let txt; if (defMode()) { const id = st.phase === 'pre' ? lab.dctl : (st.ctl || lab.dctl), jb = defJob(st, id); txt = 'CALL: ' + defCallName(st) + '   YOU: ' + defName(id) + (jb.text ? ' · ' + jb.text : ''); } else txt = playLabel().replace('PLAY: ', '') + '  vs  ' + defLabel();
+    let txt; if (defMode()) { const id = st.phase === 'pre' ? lab.dctl : (st.ctl || lab.dctl), jb = defJob(st, id); txt = 'CALL: ' + defCallName(st) + '   YOU: ' + defName(id) + (jb.text ? ' · ' + jb.text : ''); } else txt = lab.sim && lab.sim.pack ? playLabel() : playLabel().replace('PLAY: ', '') + '  vs  ' + defLabel();
     let mxB = w; touchBtns().forEach(function (b) { if (b.y === 2) mxB = Math.min(mxB, b.x); }); const maxW = mxB - 18; while (txt.length > 4 && ctx.measureText(txt).width > maxW) txt = txt.slice(0, -2); ctx.fillText(txt, 8, B / 2);
     if (lab.stage === 'result' && lab.last) {
       const pn = playNote(), lines = [resultText(lab.last)].concat(pn && pn.line ? [pn.line] : []);
@@ -150,6 +169,9 @@
       if (!pl) { ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = 'bold 10px monospace'; ctx.fillText('PULL', q.p.x, q.p.y + TOUCH_K.PULL_R * pullK() * 0.6 + 9); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillText('OR PULL BACK HERE', TW() * (1 + TOUCH_K.LEFT) / 2, TH() - 16); }
       else { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(pl.x0, pl.y0); ctx.lineTo(pl.x, pl.y); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(pl.x0, pl.y0, 5, 0, 7); ctx.fill(); const L = pullLand(pl), cm = lab.drawCam; if (!L && !(pl.pre && !pl.snapped)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(pl.x0, pl.y0, TOUCH_K.PULL_MIN, 0, 7); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = 'bold 10px monospace'; ctx.fillText('LET GO HERE TO CANCEL', pl.x0, pl.y0 - TOUCH_K.PULL_MIN - 8); }      /* v1.20: the phone game's cancel ring */
         if (L && cm) { const t0 = cm.project(L.x, L.y, 0); if (!t0.hide) { const t = lab.v2s(t0.x, t0.y), c = L.kind === 'bullet' ? '#ffd400' : '#ffffff', rr = Math.max(8, (t0.s || 10) * 1.2); ctx.setLineDash([5, 5]); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.p.x, q.p.y); ctx.lineTo(t.x, t.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(t.x, t.y, rr, rr * (t0.k || 1), 0, 0, 7); ctx.stroke(); ctx.fillStyle = c; ctx.font = 'bold 11px monospace'; ctx.fillText((L.kind === 'bullet' ? 'BULLET ' : 'LOB ') + Math.round(L.x - q.qb.x) + ' YD', t.x, t.y - rr - 10); } } if (L) { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(pl.x - 44, pl.y + 14, 88, 18); ctx.fillStyle = L.kind === 'bullet' ? '#ffd400' : '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText((L.kind === 'bullet' ? 'BULLET ' : 'LOB ') + Math.round(L.x - q.qb.x) + ' YD', pl.x, pl.y + 23); } } } }
+    const pm = packTouchOn() ? lab.packMarks : null;      /* v1.72: the pack's aim mark and held tag */
+    if (pm && pm.aim && lab.drawCam && lab.v2s) { const cm = lab.drawCam, a0 = cm.project(pm.aim.from.x, pm.aim.from.y, 0), b0 = cm.project(pm.aim.to.x, pm.aim.to.y, 0); if (!a0.hide && !b0.hide) { const a = lab.v2s(a0.x, a0.y), b = lab.v2s(b0.x, b0.y), yd = Math.round(Math.hypot(pm.aim.to.x - pm.aim.from.x, pm.aim.to.y - pm.aim.from.y)), bl = yd <= PPNEW.touchTune.bullet, c = bl ? '#ffd400' : '#ffffff', rr = Math.max(8, (b0.s || 10) * 1.2); ctx.setLineDash([5, 5]); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(b.x, b.y, rr, rr * (b0.k || 1), 0, 0, 7); ctx.stroke(); ctx.fillStyle = c; ctx.font = 'bold 11px monospace'; ctx.fillText((bl ? 'BULLET ' : 'LOB ') + yd + ' YD', b.x, b.y - rr - 10); } }
+    if (pm && pm.holding && !(tch.tagHold && tch.tagHold.btn) && lab.drawCam && lab.v2s) { const st = lab.sim.state, id = (st.targets || [])[pm.holding.target], r = st.players.find(function (q) { return q.id === (id && id.id || id); }); if (r) { const p0 = lab.drawCam.project(r.x, r.y, 2.9), p = lab.v2s(p0.x, p0.y - 4); ctx.strokeStyle = pm.holding.lob ? '#ffffff' : '#ffd400'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, 7); ctx.stroke(); if (pm.holding.lob) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText('LOB', p.x, p.y - 24); } } }
     const h = tch.tagHold && !tch.tagHold.btn ? tch.tagHold : null; if (h && lab.drawCam && lab.v2s) { const st = lab.sim.state, r = st.players.find(function (q) { return q.id === (st.targets || [])[h.i]; }); if (r) { const p0 = lab.drawCam.project(r.x, r.y, 2.9), p = lab.v2s(p0.x, p0.y - 4), f = Math.min(1, (performance.now() / 1000 - h.t0) / (settings.holdTime || 0.25)); ctx.strokeStyle = f >= 1 ? '#ffffff' : '#ffd400'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 16, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); if (f >= 1) { ctx.fillStyle = '#fff'; ctx.font = 'bold 11px monospace'; ctx.fillText('LOB', p.x, p.y - 24); } } }
     ctx.restore();
   }
@@ -257,7 +279,7 @@
   function drawnId() { return callNow() === 'RANDOM' ? (lab.mode === 'game' && lab.game ? lab.game.callId() : randomPlayId(seed, lab.playNo, !!settings.runsInRandom)) : callNow(); }
   function nameOf(id) { return PLAY_BY_ID[id] ? PLAY_BY_ID[id].name : RUN_NAMES[id]; }
   function playNow() { return PLAY_BY_ID[drawnId()]; }
-  function playLabel() { if (defMode()) return 'AI OFFENSE: ' + (lab.sim && lab.sim.state.phase === 'pre' ? '?' : (lab.dCall ? nameOf(lab.dCall) : '?')); return 'PLAY: ' + nameOf(drawnId()) + (callNow() === 'RANDOM' ? ' (RANDOM)' : ''); }
+  function playLabel() { if (lab.sim && lab.sim.pack) return 'PACK ' + PPNEW.pack + ': ' + lab.sim.pack.setup.call.name + (settings.packPlay === 'RANDOM' ? ' (RANDOM)' : '') + '  vs  ' + lab.sim.pack.setup.def.id; if (defMode()) return 'AI OFFENSE: ' + (lab.sim && lab.sim.state.phase === 'pre' ? '?' : (lab.dCall ? nameOf(lab.dCall) : '?')); return 'PLAY: ' + nameOf(drawnId()) + (callNow() === 'RANDOM' ? ' (RANDOM)' : ''); }
   /* ---------- v0.15 (E4): LIVE DEFENSE. BASIC = the lab's MAN / ZONE exactly as before; FULL = the phone's 14 schemes with their looks (passes only) ---------- */
   lab.liveSel = liveOf(q.get('live'));            /* practice: a forced scheme id (null = the weighted pick); ?live=c3 forces one and turns FULL on for this page */
   if (lab.liveSel && !(settings.liveDefense === 'ADVANCED' || LIVE_IDS.indexOf(lab.liveSel) >= 0)) settings.liveDefense = 'ADVANCED'; else if (lab.liveSel && settings.liveDefense === 'BASIC') settings.liveDefense = 'FULL';      /* v0.27: ?live= with an ADVANCED id turns ADVANCED on */
@@ -497,9 +519,42 @@
     }
   }
 
+  /* ---------- v1.72 (#385, owner: "yes"): THE LAB RUNS ON THE PACK. SETTINGS > GAME > PLAYS RUN ON = PACK: each snap in PLAYS (offense) is played by the game's
+     play pack (pack\engine.js, loaded once), with the setup the game sends (penew's shape: a phone play, a phone defense, the level, NEW's POCKET), stepped with
+     play.step as the game steps it (so THROW_AT gets PULL help, slots map the same way). The lab's cameras, marks, play note and tools draw the pack's state.
+     SAVE PLAY (M / L3) writes the pack's own film (PPNEW.replay and tools\pack\film_look.js read it). ---------- */
+  function packHostOn() { return settings.host === 'PACK' && lab.mode === 'practice' && settings.youPlay !== 'DEFENSE'; }
+  function packLoad() {
+    if (window.PPNEW || lab.packLoading) return; lab.packLoading = true;
+    const sc = document.createElement('script'); sc.src = 'pack/engine.js?' + Date.now();
+    sc.onload = function () { lab.packLoading = false; filmToast(window.PPNEW ? 'PLAY PACK ' + PPNEW.pack + ' LOADED (ENGINE v' + PPNEW.version + ')' : 'PLAY PACK DID NOT LOAD'); };
+    sc.onerror = function () { lab.packLoading = false; filmToast('NO PLAY PACK AT pack\\engine.js'); };
+    document.head.appendChild(sc);
+  }
+  function packSetup() {
+    const L = PPNEW.list(), rg = mulberry32((seed * 31 + lab.playNo * 7919 + 17) >>> 0);
+    const q = settings.packPlay && settings.packPlay !== 'RANDOM' ? L.plays.find(function (x) { return x.name === settings.packPlay; }) : L.plays[Math.floor(rg() * L.plays.length)];
+    const dId = settings.packDef && settings.packDef !== 'RANDOM' && L.defs.indexOf(settings.packDef) >= 0 ? settings.packDef : L.defs[Math.floor(rg() * L.defs.length)];
+    const h = settings.hash === 'LEFT' ? -1 : settings.hash === 'RIGHT' ? 1 : settings.hash === 'RANDOM' ? [-1, 0, 1][Math.floor(rg() * 3)] : 0;
+    return { v: 1, type: q.run ? 'run' : 'pass', teams: { me: { name: 'LAB', off: 5, def: 5 }, them: { name: 'CPU', off: 5, def: 5 } }, call: { name: q.name, run: q.run || null, flip: false, spots: { recs: [] } },
+      def: { id: dId, slant: 0 }, spot: { los: 35, down: 1, togo: 10, fd: 45, pat: false, hash: h }, moment: { level: settings.diff || 5, seed: (seed + lab.playNo) >>> 0, pocket: settings.packPocket || 'NORMAL' } };
+  }
+  function packHost(pl) {      /* the lab's sim interface over a pack play: step goes through play.step (the game's path) */
+    let ev = [];
+    return { pack: pl, state: pl.state, info: pl.sim.info, setup: function () {}, step: function (dt, a) { const e = pl.step(dt, a); if (e && e.length) ev = ev.concat(e); },
+      drainEvents: function () { const e = ev; ev = []; return e; }, result: function () { return pl.sim.result(); }, film: function () { return JSON.parse(pl.film()); } };
+  }
+  function packPlay() {
+    if (!window.PPNEW) { packLoad(); filmToast('LOADING THE PLAY PACK: THIS SNAP RUNS IN THE LAB'); return false; }
+    let pl = null; try { pl = PPNEW.play(packSetup()); } catch (e) { filmToast('PACK ERROR: ' + e.message); return false; }
+    if (!pl || !pl.supported) { filmToast('THE PACK CAN\'T PLAY THIS: ' + ((pl && pl.reason) || '?')); return false; }
+    lab.sim = packHost(pl); lab.fdX = 10 + 45; lab.packNote = pl.setup.call.name + ' vs ' + pl.setup.def.id; lab.packN = (lab.packN || 0) + 1; window.__labPack = { n: lab.packN, note: lab.packNote, pack: PPNEW.pack, phase: function () { return lab.sim && lab.sim.pack ? lab.sim.state.phase : null; }, result: function () { return lab.sim && lab.sim.pack ? lab.sim.pack.result() : null; } };      /* for the page checks */
+    return true;
+  }
   function newPlay() {
     if (lab.mode === 'game' && lab.game) { lab.sim = lab.game.newSim(); lab.fdX = lab.game.state.phase === 'two' || lab.game.state.phase === 'xp' ? null : 10 + lab.game.state.fd; }   /* v0.8: the game builds the play at the right yard line, with its own seed */
     else if (defMode()) { defPlay(); return; }
+    else if (packHostOn() && packPlay()) { /* v1.72 (#385): the snap runs in the game's play pack */ }
     else {
       lab.sim = createSim({ teams: teams, rng: mulberry32(seed + lab.playNo), config: syncRealism() });
       const d0 = drawnId(), rid0 = runPlayOf(d0); lab.sim.setup(rid0 ? Object.assign({ concept: 'SMASH', run: true, runPlay: rid0, defense: DEFENSE_NAMES[lab.di], diffK: settings.diff - 5 }, labHash(true)) : Object.assign({ concept: d0, defense: DEFENSE_NAMES[lab.di], live: liveNow() }, labMotion(), labHash())); lab.fdX = null;
@@ -601,6 +656,10 @@
     { k: 'startIn', pg: 'GAME', s: 'START IN', label: 'START IN (PLAYS = training room: one play again and again; GAME = full game)', vals: ['PLAYS', 'GAME'] },
     { k: 'phoneTest', pg: 'CAMERA', s: 'PHONE TEST', label: 'PHONE TEST (draw the play in a phone-size box at its real size: 844 x 390 or 667 x 375; the real field and players; SIDE or BEHIND)', vals: ['OFF', '844x390', '667x375'] },
     { k: 'youPlay', pg: 'GAME', s: 'YOU PLAY', label: 'YOU PLAY (OFFENSE = you are the QB; DEFENSE = in PLAYS with SIM: you call the defense and play one defender, the AI offense calls and runs the play)', vals: ['OFFENSE', 'DEFENSE'] },
+    { k: 'host', pg: 'GAME', s: 'PLAYS RUN ON', label: 'PLAYS RUN ON (LAB = the lab\'s own sim and plays; PACK = the game\'s play pack, pack\\engine.js: the phone\'s plays and defenses, played and controlled exactly as NEW plays them; PLAYS only, offense; from the next snap)', vals: ['LAB', 'PACK'] },
+    { k: 'packPlay', pg: 'GAME', s: 'PACK PLAY', label: 'PACK PLAY (with PLAYS RUN ON = PACK: the phone play to run; RANDOM = a new one each snap)', vals: ['RANDOM'].concat(PHONE_PLAYS.map(function (q) { return q.name; })) },
+    { k: 'packDef', pg: 'GAME', s: 'PACK DEFENSE', label: 'PACK DEFENSE (with PLAYS RUN ON = PACK: the defense the pack plays; RANDOM = a new one each snap)', vals: ['RANDOM'].concat(Object.keys(LIVE_BY_ID)) },
+    { k: 'packPocket', pg: 'GAME', s: 'PACK POCKET', label: 'PACK POCKET (with PLAYS RUN ON = PACK: NEW\'s POCKET setting; NORMAL = by level)', vals: ['NORMAL', 'EASY', 'NFL'] },
     { k: 'realism', pg: 'GAME', s: 'REALISM', label: 'REALISM (SIM = real speeds and sizes, ARCADE = the old numbers; from the next snap)', vals: REALISM },
     { k: 'speed', pg: 'GAME', s: 'GAME SPEED', label: 'GAME SPEED', vals: [1, 0.8, 0.6, 0.5, 0.25] },
     { k: 'touch', pg: 'CONTROLS', s: 'TOUCH', label: 'TOUCH (phone-style controls with a finger, or the mouse on a PC: tap a tag to throw, hold for a lob, drag on the left to move, tap the right to juke; SNAP and PLAY buttons)', vals: ['OFF', 'ON'] },
@@ -918,7 +977,7 @@
     let note = ''; if (withNote) { note = window.prompt('SAVE PLAY: a note for this play (optional)', '') || ''; }
     const res = s.result(), d = new Date(), p2 = function (n) { return String(n).padStart(2, '0'); };
     const name = 'film-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds()) + '-' + ((res && res.play && res.play.outcome) || s.state.phase).toLowerCase() + '.json';
-    const F = { ver: PC_VERSION, saved: d.toISOString(), note: note, mode: lab.mode, realism: settings.realism, playNo: lab.playNo, game: lab.game ? { seed: lab.gseed, playNo: lab.game.state.playNo } : null, settings: settings, film: s.film(), result: res };
+    const F = s.pack ? Object.assign(s.film(), { saved: d.toISOString(), note: note, host: 'PACK', result: s.pack.result() }) : { ver: PC_VERSION, saved: d.toISOString(), note: note, mode: lab.mode, realism: settings.realism, playNo: lab.playNo, game: lab.game ? { seed: lab.gseed, playNo: lab.game.state.playNo } : null, settings: settings, film: s.film(), result: res };      /* v1.72: a pack play saves the pack's own film (PPNEW.replay, tools\\pack\\film_look.js) */
     const text = JSON.stringify(F);
     try { const dir = dir0; if (dir) { const fh = await dir.getFileHandle(name, { create: true }), w = await fh.createWritable(); await w.write(text); await w.close(); filmToast('SAVED ' + name + '  (' + dir.name + ')'); return; } } catch (e) {}
     try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); filmToast('SAVED ' + name + ' TO DOWNLOADS' + (!window.showDirectoryPicker ? '  (this browser can\'t save to a folder: use Chrome or Edge)' : lab.filmDir ? '  (folder not allowed yet: press M)' : '  (pick D:\\PigskinPC\\film: SETTINGS > DISPLAY > FILM FOLDER, or press M)')); }
@@ -1196,7 +1255,7 @@
     if (game) drawGameBar(st); else {
       ctx.fillStyle = 'rgba(8,12,24,.85)'; ctx.fillRect(0, 0, W, 34);
       ctx.fillStyle = '#ffd400'; ctx.font = 'bold 15px monospace';
-      ctx.fillText('PC LAB  ' + playLabel() + '  vs  ' + defLabel(), 12, 17);
+      ctx.fillText('PC LAB  ' + playLabel() + (lab.sim && lab.sim.pack ? '' : '  vs  ' + defLabel()), 12, 17);
       ctx.textAlign = 'right'; ctx.fillStyle = '#a9b9e6'; ctx.font = '13px monospace';
       ctx.fillText(meT().nm + ' (O)  vs  ' + cpuT().nm + ' (D)', W - 12, 17);
     }
