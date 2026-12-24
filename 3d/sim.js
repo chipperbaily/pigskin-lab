@@ -13,6 +13,7 @@ function createSim(o) {
   const state = { phase: 'pre', t: 0, los: LOS, concept: null, defense: null, players: [], targets: [],
     ball: { x: 0, y: 0, height: 0, state: 'held', carrier: null }, outcome: null };
   let events = [], recs = [], defs = [], rushers = [], ols = [], QB = null, banjo = null;
+  let ret = null, retInfo = null;      /* v1.53: the interception return (BODY.RET) */
   let recSpec = [], jumpPlan = null, jumpN = 0, fillPlan = null, fillN = 0, spyWant = null, ctlMv = { x: 0, y: 0 }, opts_front = null, runLosY = null, runFirst = null, called = false, isRun = false, runPl = null, runId = null, front = null, diffK = 0, steer = { x: 0, y: 0 }, juke = null, jukeCd = 0, blockers = [], thr = null, thrRec = null, tSack = 0, winner = null, tThrow = null, res = null, wrS = 0, carrier = null, landSpot = null, teamStats = null, yacMan = false, qbm = null;
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -50,7 +51,7 @@ function createSim(o) {
       for (let i = 1; i < rt.pts.length - 1; i++) { const a = rt.pts[i - 1], b = rt.pts[i], c = rt.pts[i + 1];
         let ang = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x); while (ang > Math.PI) ang -= 2 * Math.PI; while (ang < -Math.PI) ang += 2 * Math.PI; ang = Math.abs(ang);
         if (ang > 0.15) r.cor.push({ at: r.cum[i], v: r.spd * Math.max(B.CUT_MIN, 1 - B.CUT_K * ang) }); } }
-    if (C.BODY && C.BODY.DROP && C.BODY.DROP.PROG) { const P0 = C.BODY.DROP.PROG, at = r.cor && r.cor.length ? r.cor[0].at : Math.min(r.total, P0.STEM); r.brkT = r2(at / (P0.SPD_K * (r.spd || 8)) + P0.ACC_T + (r.cor && r.cor.length ? P0.CUT_T : 0)); }      /* v0.70: when his route breaks (the QB throws on time) */
+    if (C.BODY && C.BODY.DROP && C.BODY.DROP.PROG) { const P0 = C.BODY.DROP.PROG, at = r.cor && r.cor.length ? r.cor[0].at : Math.min(r.total, P0.STEM); const RL0 = C.BODY.REL && C.BODY.REL.ON ? C.BODY.REL : null; r.brkT = r2(at / (P0.SPD_K * (r.spd || 8)) + P0.ACC_T + (r.cor && r.cor.length ? P0.CUT_T : 0) + (RL0 ? RL0.DELAY + RL0.DELAY_RND / 2 + P0.ACC_T * (1 / RL0.ACC_K - 1) * RL0.T_K : 0)); }      /* v1.54: + the release (BODY.REL) */      /* v0.70: when his route breaks (the QB throws on time) */
   }
   let xCap = Infinity;      /* v0.10 two-point try: everything stays inside the back of the end zone (x <= 119) - routes stop there, defenders do not stand outside the field */
   function pathPos(r, d) { const q = pathPos0(r, d); if (q.x > xCap) q.x = xCap; return q; }
@@ -77,7 +78,7 @@ function createSim(o) {
     { const HS = C.BODY && C.BODY.HASH; BDY = HS ? clamp(+opts.bd || 0, -HS.BD, HS.BD) : 0; MID = FMID + BDY; if (HS) state.bd = BDY; else if ('bd' in state) delete state.bd; }      /* v1.44 (SIM, BODY.HASH): the ball's spot across the field: opts.bd yd from the middle, held to the hashes */
     state.concept = opts.concept || (opts.play && playOf(opts.play) ? playOf(opts.play).name : 'SMASH'); state.defense = opts.defense || 'MAN'; state.live = null; called = false; runLosY = null; runFirst = null;
     state.phase = 'pre'; state.t = 0; state.outcome = null;
-    state.runPath = null; events = []; thr = null; thrRec = null; tSack = 0; winner = null; tThrow = null; res = null; carrier = null; landSpot = null;
+    state.runPath = null; events = []; thr = null; thrRec = null; tSack = 0; winner = null; tThrow = null; res = null; carrier = null; landSpot = null; retInfo = null; ret = null; if ('ret' in state) delete state.ret;
     teamStats = null; qbHitV = null; batV = null; state.contact = null; state.run = false; state.yac = false; state.scrDrill = false; state.plaster = false; yacMan = false; qbm = { mv: { x: 0, y: 0 }, moved: false, loose: false, pumpT: 0, pumps: 0, look: null, lookT0: 0, pend: null, y0: null, rollT: 0 }; state.qb = { loose: false, pump: 0, look: null, drop: null }; opts_front = opts.front === undefined ? null : opts.front; isRun = !!opts.run; runId = isRun && C.RUNPLAYS[opts.runPlay] ? opts.runPlay : null; runPl = isRun ? C.RUNPLAYS[runId || 'inside'] : null; if (isRun && BD && BD.RUNREAD && BD.RUNREAD.PLAYS && BD.RUNREAD.PLAYS[runId || 'inside']) runPl = Object.assign({}, runPl, BD.RUNREAD.PLAYS[runId || 'inside']);      /* v0.83 (SIM): a run's blocking scheme can be the real one (POWER for off tackle) */ if (runPl && runPl.jet && !(BD && BD.MOTION && BD.MOTION.ON)) { runId = 'outside'; runPl = C.RUNPLAYS.outside; }      /* v1.35: a JET SWEEP needs the motion (BODY.MOTION); without it, it is the outside run */ front = null; diffK = opts.diffK || 0; steer = { x: 0, y: 0 }; juke = null; jukeCd = 0; blockers = [];
     const S = (ps) => startersOf(offT, ps), D = (ps) => startersOf(defT, ps);
     const pl = [];
@@ -611,16 +612,22 @@ function createSim(o) {
   }
   /* a route: the receiver runs the drawn path, but his speed along it follows the body: he builds up from the snap and slows into each break
      (to CUT_K of top speed per radian of the turn, never under CUT_MIN), then builds up again: a sharp break costs a step, a rounded one less */
+  function relOf(r) {      /* v1.54 (SIM, BODY.REL; NFL tracking): a receiver's release off the line: he leaves REL.DELAY s after the snap (+ up to DELAY_RND, fixed for him), and builds speed at ACC_K x his acceleration */
+    const RL = BD && BD.REL && BD.REL.ON ? BD.REL : null; if (!RL) return null;
+    if (r.relD === undefined) r.relD = RL.DELAY + RL.DELAY_RND * hash01(String(r.id), 77);
+    return RL;
+  }
   function routeSpeed(r, dt) {
+    const RL = relOf(r); if (RL && state.t < r.relD) { bodySync(r); r.bv = 0; return 0; }
     bodySync(r); let want = r.spd; if (r.jamUntil && state.t < r.jamUntil) want = r.spd * CV.JAM_K;      /* v0.37: jammed at the line */
     if (r.cor) for (let i = 0; i < r.cor.length; i++) { const c = r.cor[i], ahead = c.at - r.dist; if (ahead < -0.05) continue; want = Math.min(want, Math.sqrt(c.v * c.v + 2 * BD.BRAKE * Math.max(0, ahead))); if (ahead > 12) break; }
-    r.bv = want > r.bv ? bodyGain(r, r.bv, want, dt) : Math.max(want, r.bv - BD.BRAKE * dt);
+    r.bv = want > r.bv ? (RL ? Math.min(want, r.bv + (bodyGain(r, r.bv, want, dt) - r.bv) * RL.ACC_K) : bodyGain(r, r.bv, want, dt)) : Math.max(want, r.bv - BD.BRAKE * dt);
     return r.bv;
   }
   /* how far along his route he gets in T seconds (the same rules as routeSpeed, played forward on a copy; for the auto-lead) */
   function routeAhead(r, T) {
-    let v = r.bk === stepNo || r.bk === stepNo - 1 ? r.bv : Math.hypot(r.vx || 0, r.vy || 0), d = r.dist, t = 0; const h = 0.02, A = accOf(r);
-    while (t < T) { const dt = Math.min(h, T - t); let want = r.spd;
+    let v = r.bk === stepNo || r.bk === stepNo - 1 ? r.bv : Math.hypot(r.vx || 0, r.vy || 0), d = r.dist, t = 0; const RL = relOf(r), h = 0.02, A = accOf(r) * (RL ? RL.ACC_K : 1);
+    while (t < T) { const dt = Math.min(h, T - t); if (RL && state.t + t < r.relD) { t += dt; continue; } let want = r.spd;
       if (r.cor) for (let i = 0; i < r.cor.length; i++) { const c = r.cor[i], ahead = c.at - d; if (ahead < -0.05) continue; want = Math.min(want, Math.sqrt(c.v * c.v + 2 * BD.BRAKE * Math.max(0, ahead))); if (ahead > 12) break; }
       v = want > v ? Math.min(want, v + A * Math.max(0.15, 1 - BD.A_K * v / Math.max(1, want)) * dt) : Math.max(want, v - BD.BRAKE * dt);
       d += v * dt; t += dt; }
@@ -1350,6 +1357,10 @@ function createSim(o) {
   function intercept(d) {
     state.ball.state = 'picked'; state.ball.carrier = d.id; d.stat.pk = 1; if (thrRec && BD) thrRec.why = 'INT/' + helpOf(d);
     emit('INTERCEPTION', BD ? { defender: d.id, x: r2(d.x), y: r2(d.y), help: helpOf(d) } : { defender: d.id, x: r2(d.x), y: r2(d.y) });
+    const RT = BD && BD.RET && BD.RET.ON ? BD.RET : null;      /* v1.53 (SIM, BODY.RET; bulletin #332): the pick is run back */
+    if (RT) { const own = C.FIELD_LEN - C.GOAL_X;
+      if (xCap < 1e8 || d.x >= C.GOAL_X) { retInfo = { px: r2(d.x), py: r2(d.y), ex: r2(d.x), ey: r2(d.y), by: d.id, tkl: null, td: false, tb: d.x >= C.GOAL_X && xCap >= 1e8, two: xCap < 1e8, oob: false }; return whistle('INTERCEPTED', d, 0); }      /* in his own end zone: a touchback; on a two-point try: dead at once */
+      retStart(d, RT, own); return; }
     whistle('INTERCEPTED', d, 0);
   }
   /* v0.64 (SIM) THE LANE: a defender the ball passes on its way (not at the catch point: catchLand has that) can get a hand on it if he sees it and it is under his top reach.
@@ -1909,12 +1920,14 @@ function createSim(o) {
     else if (kind === 'SACKED') { passer.sck = 1; g(who).sck = 1; }
     else { passer.att = 1; if (kind === 'COMPLETE') { passer.cmp = 1; passer.yds = fin.COMPLETE; } else if (kind === 'INTERCEPTED') passer.int = 1; else passer.yds = 0; }
     if (thr && thr.rec) { const t = g(thr.rec); t.tgt = 1; if (kind === 'COMPLETE') { t.rec = 1; t.yds = fin.COMPLETE; } }
-    if (kind === 'INTERCEPTED') g(who).pk = 1;
+    if (kind === 'INTERCEPTED') { if (ret) { g(ret.d).pk = 1; if (who && who.side === 'off') g(who).tkl = 1; } else g(who).pk = 1; }      /* v1.53: on a return the pick is the returner's; the man who brought him down gets the tackle */
     if (kind === 'COMPLETE' && who) g(who).tkl = 1;
     res = { wk: 0, h: 0, a: 1, sc: [0, 0], src: 'pc',
       play: Object.assign({ concept: state.concept, defense: state.defense, outcome: kind, yds: fin[kind], tt: tThrow === null ? null : r2(tThrow),
         t: r2(state.t), rushT: r2(tSack), thr: thrRec, land: landSpot ? { x: r2(landSpot.x), y: r2(landSpot.y) } : null }, state.live ? { scheme: state.live.scheme, look: state.live.look, rush: rushers.length } : {}), pl: pl };
     if (C.BODY && C.BODY.HASH) { const eb = kind === 'INCOMPLETE' || kind === 'THROWN_AWAY' ? null : carrier || (kind === 'SACKED' ? QB : null); res.play.bd = r2(BDY); res.play.endY = eb ? r2(eb.y - FMID) : null; }      /* v1.44: where across the field it started and ended (from the middle; null = no carrier: the spot stays) */
+    if (retInfo) { if (ret) { const R = ret.d; retInfo.ex = r2(R.x); retInfo.ey = r2(R.y); retInfo.tkl = who && who.side === 'off' ? who.id : retInfo.tkl; }
+      retInfo.yds = r1(retInfo.px - retInfo.ex); retInfo.pickYd = r1(retInfo.px - LOS); res.play.ret = retInfo; }      /* v1.53: px/py where he picked it, ex/ey where he went down (field yards: x along, 0-120, the offense going up; y across), yds = return yards, by / tkl = who returned it / who brought him down, td = a pick-six, tb = a touchback, two = a two-point try (dead at once) */
     if (isRun) { res.play.runPlay = runId || 'inside'; if (front !== null) res.play.front = front; }      /* v0.14: which run play (and, for a draw, which front) */
     const we = { outcome: kind, yds: fin[kind], who: who ? who.id : null };
     if (BD && isRun && carrier) { const fc = state.contact || null; we.hole = runPl ? r2(MID + runPl.hole[1]) : null; we.ry = r2(runLosY !== null ? runLosY : carrier.y); if (who) { we.whoFree = !who.bk; we.whoBlitz = !!who.blitz; we.whoPos = who.pos; } we.first = runFirst; }      /* v1.00: for the run note: where he crossed the line vs the hole, the tackler (never blocked? a blitzer?), the first contact */
@@ -2141,6 +2154,64 @@ function createSim(o) {
     d.x = clamp(d.x, -5, 125); d.y = clamp(d.y, 0, FW); if (Math.hypot(d.vx, d.vy) > 0.3) d.facing = Math.atan2(d.vy, d.vx);
     if (!isRun && state.ball.state === 'held' && d.x <= LOS - 0.5 && d.mode !== 'qbchase' && d.mode !== 'rush') { const i = defs.indexOf(d); if (i >= 0) { defs.splice(i, 1); rushers.push(d); d.mode = 'qbchase'; d.cd = state.t; d.stun = 0; d.blitz = true; emit('DBLITZ', { def: d.id }); } }      /* he crossed the line while the QB has the ball: he is rushing now (a sack is a tackle on the QB) */
   }
+  /* v1.53 (SIM, BODY.RET; bulletin #332) THE INTERCEPTION RETURN. The picker runs for the other end zone (down the field: x falling); his teammates
+     block (each takes the nearest pursuer not taken, after BLK_REACT s); the offense sees it late (REACT s, a lineman or the QB REACT_OL s) and then
+     chases at its own speed and tackles with the engine's contact rules (contactTry, wrap, holdStep), each man with a tackle rating by position (TKL).
+     It ends on a tackle, out of bounds, a touchdown (the goal line at x = FIELD_LEN - GOAL_X) or after MAX_T s. No random draw before the pick. */
+  function retStart(d, RT, own) {
+    const offP = state.players.filter(function (p) { return p.side === 'off'; });
+    offP.forEach(function (p) { p.retT = state.t + (p.pos === 'OL' || p === QB ? RT.REACT_OL : RT.REACT) + rng() * RT.REACT_RND; p.ab = Object.assign({}, p.ab || {}, { tackle: RT.TKL[p.pos] !== undefined ? RT.TKL[p.pos] : RT.TKL.X }); p.stun = 0; p.cd = 0; p.hold = null; p.retBlk = null; });
+    defs.concat(rushers).forEach(function (q) { q.hold = null; q.retBy = null; });
+    ret = { d: d, t0: state.t, own: own, RT: RT, offP: offP, blk: defs.concat(rushers).filter(function (q) { return q !== d; }) };
+    retInfo = { px: r2(d.x), py: r2(d.y), ex: r2(d.x), ey: r2(d.y), by: d.id, tkl: null, td: false, tb: false, two: false, oob: false };
+    d.mode = 'run'; d.catchT = state.t; d.catchX = d.x; d.hold = null; d.stun = 0; d.vx = 0; d.vy = 0; d.bv = 0; ret.go = state.t + (RT.TURN || 0) + rng() * (RT.TURN_RND || 0);      /* he caught it facing the throw: he gathers and turns before he runs */
+    state.ball.state = 'carried'; state.ball.carrier = d.id; state.ret = { carrier: d.id, t0: r2(state.t) };
+    emit('RETURN', { carrier: d.id, x: r2(d.x), y: r2(d.y), dir: -1 });      /* for the view: the ball changes sides (the carrier is a defender running down the field) */
+  }
+  function retStep(dt) {
+    const R = ret.d, RT = ret.RT, t = state.t;
+    state.ball.x = R.x; state.ball.y = R.y; state.ball.height = 0.9;
+    /* the returner: down the field, away from the nearest man in front of him */
+    if (t < ret.go) { stand(R); } else if (!(CN && R.hold && R.hold.ds.length)) {
+      let near = null, nd = 1e9; ret.offP.forEach(function (p) { const dx = R.x - p.x; if (dx > -1 && dx < 7 && Math.abs(p.y - R.y) < 4 && dx < nd && !(p.retBlk && t < p.retBlk.until)) { nd = dx; near = p; } });
+      let vyT = near ? -Math.sign(near.y - R.y || 1) * 0.55 * R.spdFull : 0;
+      if (R.y < 5) vyT = Math.max(vyT, 0.5 * R.spdFull); else if (R.y > FW - 5) vyT = Math.min(vyT, -0.5 * R.spdFull);
+      let sp = R.spdFull; if (BD) { sp = bodyGain(R, R.bv || 0, R.spdFull, dt); R.bv = sp; }
+      R.vy += (clamp(vyT, -sp, sp) - (R.vy || 0)) * Math.min(1, 6 * dt); R.vy = clamp(R.vy, -sp, sp);
+      R.vx = -Math.sqrt(Math.max(0, sp * sp - R.vy * R.vy)); R.x += R.vx * dt; R.y += R.vy * dt; R.facing = Math.atan2(R.vy, R.vx);
+    }
+    if (R.y <= 0.5 || R.y >= FW - 0.5) { R.y = clamp(R.y, 0, FW); retInfo.oob = true; emit('OUT_OF_BOUNDS', {}); return whistle('INTERCEPTED', R, 0); }
+    if (R.x <= ret.own) { retInfo.td = true; emit('TOUCHDOWN', { carrier: R.id, pick6: true }); return whistle('INTERCEPTED', R, 0); }
+    if (t - ret.t0 >= RT.MAX_T) return whistle('INTERCEPTED', R, 0);
+    /* his blockers */
+    if (t >= ret.t0 + RT.BLK_REACT) ret.blk.forEach(function (b) {
+      if (b.retOn && b.retOn.retBlk && b.retOn.retBlk.by === b && t < b.retOn.retBlk.until) { const p = b.retOn; b.x = p.x - (p.x - R.x) / Math.max(0.5, dist(p, R)) * 0.9; b.y = p.y - (p.y - R.y) / Math.max(0.5, dist(p, R)) * 0.9; b.vx = p.vx; b.vy = p.vy; return; }
+      if (b.retOn && (!b.retOn.retBlk || t >= b.retOn.retBlk.until)) { b.retDone = true; b.retOn = null; }
+      if (b.retDone) { if (BD) bodyMove(b, R.x + 3, R.y, (b.spdFull || 6) * 0.7, dt, true); else moveToward(b, R.x + 3, R.y, 5, dt); return; }
+      let best = null, bd = 1e9; ret.offP.forEach(function (p) { if (p.retBlk || ret.blk.some(function (o) { return o !== b && o.retOn === p; })) return; const q = dist(p, R); if (q < RT.BLK_R && q < bd && dist(b, p) < RT.BLK_REACH) { bd = q; best = p; } });
+      if (!best) { if (BD) bodyMove(b, R.x + 2, R.y, (b.spdFull || 6) * 0.8, dt, true); else moveToward(b, R.x + 2, R.y, 5, dt); return; }
+      b.retOn = best; const ux = (R.x - best.x), uy = (R.y - best.y), un = Math.hypot(ux, uy) || 1;
+      if (BD) bodyMove(b, best.x + ux / un * 0.8, best.y + uy / un * 0.8, b.spdFull || 6, dt, true); else moveToward(b, best.x, best.y, 6, dt);
+      if (dist(b, best) <= RT.BLK_ENGAGE) { best.retBlk = { by: b, until: t + RT.BLK_T[0] + rng() * (RT.BLK_T[1] - RT.BLK_T[0]) }; emit('BLOCK', { blocker: b.id, defender: best.id }); }
+    });
+    /* the offense: late, then the chase; a man being blocked is held up */
+    ret.offP.forEach(function (p) {
+      if (t < p.retT) { if (BD) bodyMove(p, p.x + (p.vx || 0) * 0.1, p.y + (p.vy || 0) * 0.1, Math.hypot(p.vx || 0, p.vy || 0) * 0.85, dt, true); return; }
+      if (p.retBlk && t < p.retBlk.until) { stand(p); p.x -= (p.retBlk.by.vx || 0) * 0 ; return; }
+      if (t < (p.stun || 0)) { stand(p); return; }
+      p.mode = 'pursue'; const sp = (p.spdFull || p.spd || 6) * (p.pos === 'OL' ? RT.OL_SPD : 1), q = interceptPt(p, R, sp);
+      if (BD) bodyMove(p, q.x, q.y, sp, dt, true); else moveToward(p, q.x, q.y, sp, dt);
+    });
+    /* tackles: the contact rules */
+    if (CN && holdStep(R, dt, 'INTERCEPTED')) return;
+    for (let i = 0; i < ret.offP.length; i++) {
+      const p = ret.offP[i]; if (p.mode !== 'pursue' || t < (p.stun || 0) || (p.cd || 0) > t || (p.retBlk && t < p.retBlk.until)) continue;
+      const behind = p.x > R.x, reach = behind ? C.TK_REACH_BEHIND : C.TK_REACH_HEAD; if (dist(p, R) > reach) continue;
+      state.contact = { by: p.id, runner: R.id, t: t };
+      if (CN) { if (contactTry(p, R, false)) { if (wrap(p, R, false)) return; continue; } p.stun = t + C.TK_STUN[0] + rng() * (C.TK_STUN[1] - C.TK_STUN[0]); p.cd = t + C.TK_COOL; emit('MISSED_TACKLE', { defender: p.id }); continue; }
+      if (rng() < C.TK_BASE) { retInfo.tkl = p.id; return whistle('INTERCEPTED', p, 0); }
+    }
+  }
   function step0(dt, actions) {
     if (state.phase === 'dead') return;
     if (actions) for (let i = 0; i < actions.length; i++) act(actions[i]);
@@ -2150,6 +2221,7 @@ function createSim(o) {
     step1(dt);
   }
   function step1(dt) {
+    if (ret) { retStep(dt); return; }      /* v1.53: an interception being returned */
     if (isRun) { stepRun(dt); return; }
     if (state.ball.state === 'held') { qbStep(dt); if (state.phase !== 'live') return; }
     if (qbm.pend && state.t >= qbm.pumpT && state.ball.state === 'held') { const a = qbm.pend; qbm.pend = null; act(a); }      /* v0.33: the throw held back by a pump */

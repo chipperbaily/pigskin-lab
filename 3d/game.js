@@ -428,6 +428,9 @@ function createGame(o) {
     if (td) { if (tries) tries[0]++; return myTD(); }
     if (out === 'FUMBLE') { msg('FUMBLE - LOST', 'bad'); return proceed('cpu', clamp(100 - Math.round(spotRaw), 1, 99)); }      /* a lost fumble: the CPU has the ball where it came out */
     if (out === 'INTERCEPTED') {
+      const R = P.ret;      /* v1.53 (SIM, BODY.RET): the pick was run back; the CPU has it where the returner went down, or scored */
+      if (R && R.td) { const pts = st.ot ? 6 : 6 + (rng() < G.XP_OPP ? 1 : 0); st.score[1] += pts; box.p6 = (box.p6 || 0) + 1; msg('INTERCEPTED - RETURNED FOR A TOUCHDOWN +' + pts + ' CPU', 'bad'); return proceed('me', G.START); }
+      if (R && !R.tb && !R.two) { msg('INTERCEPTED - RETURNED ' + Math.max(0, Math.round(R.yds)) + ' YDS', 'bad'); return proceed('cpu', clamp(Math.round(110 - R.ex), 1, 99)); }
       const at = P.land ? Math.round(P.land.x - 10) : los0; msg('INTERCEPTED', 'bad');
       return proceed('cpu', at >= 100 ? 20 : clamp(100 - at, 1, 99));
     }

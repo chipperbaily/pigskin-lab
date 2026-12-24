@@ -15,7 +15,7 @@ body{display:flex;align-items:center;justify-content:center}
 </style></head><body>
 <script>if (/[?&]phone=1/.test(location.search)) document.write('<style>body{display:block;overscroll-behavior:none}#wrap{width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;max-width:none;max-height:none}#wrap #cv{width:100%!important;height:100%!important}#wrap #gl{top:34px;height:calc(100% - 34px)}#credit{right:auto!important;left:4px;font-size:8px!important}</style>');   /* L3D 1.16: the phone page fills the screen; the 3D view sits under the lab's 34 px top strip */</script>
 <div id="wrap"><canvas id="gl"></canvas><canvas id="cv" width="960" height="540"></canvas></div>
-<script>const L3D_VERSION = '1.32'; var module = { exports: {} };   /* brain.js ends with module.exports = ...; in index.html build.js wraps it, here it just needs this to exist */</script>
+<script>const L3D_VERSION = '1.35'; var module = { exports: {} };   /* brain.js ends with module.exports = ...; in index.html build.js wraps it, here it just needs this to exist */</script>
 <script src="3d/three.js"></script>
 <!-- the lab, in build.js order -->
 <script src="3d/rng.js"></script>
@@ -40,6 +40,7 @@ body{display:flex;align-items:center;justify-content:center}
 <script src="3d/player3d.js"></script>   <!-- L3D 0.8: the football player model (base64), "American Football Player" by Hikky, CC-BY 4.0 -->
 <script src="3d/mocap3d.js"></script>   <!-- L3D 1.7: real motion capture (CMU) for getting up off the ground -->
 <script src="3d/view3d.js"></script>
+<script src="3d/labdoor3d.js"></script>   <!-- L3D 1.34: the lab page's half of the 3D view's one door (window.__lab and drawWorld) -->
 <script src="3d/replay3d.js"></script>   <!-- L3D 0.98: the 3D replay viewer for saved plays (film\*.json): O to open, or drag a film onto the page -->
 <script src="3d/sound3d-data.js"></script>   <!-- L3D 1.5: the phone app's 13 recorded sounds (CC0), copied -->
 <script src="3d/sound3d.js"></script>   <!-- L3D 1.5: sound (F4: 100 / 60 / 30 / OFF) -->

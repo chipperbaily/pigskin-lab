@@ -116,6 +116,8 @@ const SND3D = (function () {
   function onEnd(s) {      /* how the crowd takes the result */
     const st = s.st, o = st.outcome || '', b = st.ball, car = b.carrier !== null && b.carrier !== undefined ? byId(st, b.carrier) : null;
     const td = /TOUCHDOWN/.test(o) || (car && typeof CFG !== 'undefined' && car.x >= CFG.GOAL_X) || (car && car.x >= 110);
+    const p6 = car && car.side === 'def' && /INTERCEPT/.test(o) && car.x <= (typeof CFG !== 'undefined' && CFG.GOAL_X && CFG.FIELD_LEN ? CFG.FIELD_LEN - CFG.GOAL_X : 10) + 0.05;      /* L3D 1.33 (lab v1.53): a pick-six gets the touchdown roar */
+    if (p6) { clip('roar', K.ROAR, { bus: 'c', echo: 1, at: 0.2 }); return; }
     let yds = 0; try { const r = s.rp ? RP3D.state.F.result && RP3D.state.F.result.play : (s.lab && s.lab.last && s.lab.last.play); if (r && typeof r.yds === 'number') yds = r.yds; } catch (e) {}
     if (td) { clip('roar', K.ROAR, { bus: 'c', echo: 1, at: 0.2 }); return; }
     if (/INTERCEPT|FUMBLE/.test(o) && !/KEPT/.test(o)) return;      /* its own event groaned already */
